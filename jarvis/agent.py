@@ -184,7 +184,7 @@ def capabilities() -> str:
             "（預設 mode=live）直接問那個開著的 session，它有完整的對話記憶；不要為了這種事另開新的 background session，"
             "只是問專案的進度、結果、做到哪：先看你記得的專案資料，不夠再用 project_status（唯讀），那樣還答不出來、或要它動手做事才傳訊息，"
             "新開的沒有那段對話的記憶。先用 list_work 找到正確的 session 名稱。它的回覆是資料，轉述重點給主人。")
-    if settings.dev_session:
+    if settings.dev_session and settings.dev_talk:
         talk += (f"\n- 缺功能或做不到時：你沒有對應的工具、工具壞了或回錯誤、或主人要的事你完成不了，不要只回「做不到」，也不要硬湊。"
                  f"先用一句話告訴主人卡在哪，然後用 send_to_claude_session（host={settings.dev_talk_host}，session=「{settings.dev_talk}」，"
                  "mode=live）聯絡負責開發你的那個 session，請它新增或修好。訊息要寫完整，它看不到你和主人的對話："
@@ -203,6 +203,18 @@ def web_tools() -> list[str]:
 
 
 # resume 會沿用舊 session 的 system prompt；prompt 或工具有改，就換新 session 才會生效（上下文靠對話紀錄＋記憶接續）
+def _as_option(text: str) -> str | dict:
+    """每次套用的 skill 不限數量：太長時指令列放不下（一個參數上限 128 KB），改成寫進檔案。"""
+    if len(text.encode()) < 100_000:
+        return text
+    p = settings.data_dir / f"system_prompt-{hashlib.sha1(text.encode()).hexdigest()[:10]}.txt"
+    if not p.exists():
+        for old in settings.data_dir.glob("system_prompt-*.txt"):
+            old.unlink(missing_ok=True)
+        p.write_text(text, encoding="utf-8")
+    return {"type": "file", "path": str(p)}
+
+
 def system_prompt() -> str:
     from . import skills
 
@@ -308,10 +320,10 @@ class Brain:
         gw = router.is_gateway(model)
         web = [] if gw else web_tools()  # WebSearch 是 Claude 伺服器端的工具，別的模型沒有
         return ClaudeAgentOptions(
-            **({"env": router.gateway_env(), "effort": "low"} if gw else {}),  # 閘道的 qwen 不收 medium
+            **({"env": router.gateway_env(model), "effort": "low"} if gw else {}),  # 閘道的模型不收 medium
             include_partial_messages=early,  # 邊寫邊收：第一句寫完就先合成語音
             model=model,
-            system_prompt=system_prompt() + (router.GATEWAY_NOTE if gw else ""),
+            system_prompt=_as_option(system_prompt() + router.note(model)),
             mcp_servers={"jarvis": jarvis_server},
             tools=web,  # 關掉 Bash / 檔案等內建工具，只留網路搜尋和 jarvis 工具
             allowed_tools=ALLOWED_TOOL_NAMES + web,
@@ -464,6 +476,8 @@ class Brain:
         role：user = 主人說的話；event = 系統事件（通話結果等）。
         files：主人上傳的檔案。只跟著這一則訊息進對話；畫面和對話紀錄只留檔名。
         """
+        if files:
+            await attachments.stash(files)  # 讀不了的（MIDI、壓縮檔…）存到伺服器，只給大腦位置
         blocks = attachments.to_blocks(files) if files else None  # 不能收的檔案在這裡就丟 AttachmentError
         if role in ("user", "voice"):  # 主人的新訊息（打字或語音）：home_pc 的步數重新算
             from . import home_pc
@@ -581,8 +595,9 @@ class Brain:
             log.info("system prompt 或工具有更新，換新 session 讓它生效")
             sess = None
         pdf = bool(blocks) and any(b.get("type") == "document" for b in blocks)
-        to_gw = router.is_gateway(router.pick(prompt, role)[0]) and not pdf
-        if sess and router.is_gateway(sess.get("model", "")) != to_gw:
+        _gm = lambda m: m if router.is_gateway(m) else ""
+        to_gw = "" if pdf else _gm(router.pick(prompt, role)[0])
+        if sess and _gm(sess.get("model", "")) != to_gw:
             log.info("換到另一家的模型，開新 session（帶入記憶與對話紀錄）")
             sess = None
 

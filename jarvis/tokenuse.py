@@ -2,7 +2,7 @@
 
 只讀紀錄檔，不呼叫模型，也不送出任何資料。本機的檔案記住讀到哪，之後只讀新增的部分（Windows 那邊一個檔就 400 MB）。
 索引在 data/token_index.db：用量數字、session 標題、每次要求的前 60 個字；超過 KEEP 天的刪掉。
-server3～7 共用家目錄，只讀其中一台；同一則訊息在多個檔案出現（分支、接續的 session）用訊息 id 去重。
+共用家目錄的（SHARED_HOME_HOSTS）只讀其中一台；同一則訊息在多個檔案出現（分支、接續的 session）用訊息 id 去重。
 """
 from __future__ import annotations
 
@@ -186,7 +186,7 @@ async def refresh(force: bool = False) -> None:
 
     since = time.time() - KEEP * 86400
     hosts = [h for h in settings.session_hosts if h != "local" and not win_host.is_windows(h)]
-    shared, other = [h for h in hosts if h.startswith("server")], [h for h in hosts if not h.startswith("server")]
+    shared, other = [h for h in hosts if h in settings.shared_home_hosts], [h for h in hosts if h not in settings.shared_home_hosts]
 
     async def servers() -> tuple[str, list | None]:
         for h in shared:  # 共用家目錄：第一台連得上的就夠了
@@ -227,8 +227,49 @@ async def refresh(force: bool = False) -> None:
     _last = time.time()
 
 
+# ---------- 每個 session 燒多少（介面的 SESSIONS、PROJECTS 用）----------
+BURN: dict[str, dict] = {}  # session id（JARVIS 自己＝"JARVIS"）→ {src, name, cwd, last, day/week/month: [token 數, 等值美元]}
+
+
+def _burn() -> None:
+    now = time.time()
+    lt = time.localtime(now)
+    since = {"day": time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)), "week": now - 7 * 86400, "month": now - KEEP * 86400}
+    with _mu:
+        c = _open()
+        try:
+            titles = dict(c.execute("select sid, title from title"))
+            rows = c.execute("select ts,src,sid,cwd,model,i,w5,w1,r,o,fast from msg order by ts").fetchall()
+        finally:
+            c.close()
+    got: dict[str, dict] = {}
+    for ts, src, sid, cwd, model, i, w5, w1, r, o, fast in rows:
+        k = "JARVIS" if src == "JARVIS" else sid
+        e = got.setdefault(k, {"src": src, "name": "JARVIS" if k == "JARVIS" else titles.get(sid) or sid[:8], "cwd": cwd, "day": [0, 0.0], "week": [0, 0.0], "month": [0, 0.0]})
+        e["last"], usd = ts, sum(_cost(model, i, w5, w1, r, o, fast))
+        for p, t in since.items():
+            if ts >= t:
+                e[p][0] += i + w5 + w1 + r + o
+                e[p][1] += usd
+    BURN.clear()
+    BURN.update(got)
+
+
+async def watch(interval: int = 600) -> None:
+    """每 10 分鐘讀一次新增的紀錄。只讀檔，不呼叫模型。"""
+    while True:
+        try:
+            await refresh(True)
+            await asyncio.to_thread(_burn)
+        except Exception:  # noqa: BLE001
+            log.exception("統計 token 失敗")
+        await asyncio.sleep(interval)
+
+
 # ---------- 報告 ----------
 def _price(model: str) -> tuple[float, float, float]:
+    if "claude" not in model:  # 閘道的模型（Qwen、Mistral）：不吃 Claude 額度
+        return 0.0, 0.0, 0.0
     return next((v for k, v in PRICE.items() if k in model), PRICE["opus"])
 
 

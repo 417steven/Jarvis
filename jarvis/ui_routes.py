@@ -36,7 +36,7 @@ COOKIE = "jarvis_ui"
 VENDOR = {"force-graph.min.js", "eventemitter3.umd.min.js", "retell-client-js-sdk.umd.js", "orbitron.woff2",
           "silero_vad.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs",
           # MediaPipe 手勢（本機跑，不連外）
-          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js"}
+          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js"}
 router = APIRouter()
 
 
@@ -430,7 +430,7 @@ async def api_weather(req: Request):
 
 @router.post("/api/brain/model")
 async def api_brain_model(req: Request):
-    """切換大腦模型：auto（依問題分流）或指定 haiku / sonnet / opus / qwen（閘道）。下一則訊息就生效。"""
+    """切換大腦模型：auto（依問題分流）或指定 haiku / sonnet / opus / 閘道的模型。下一則訊息就生效。"""
     _guard(req)
     body = await req.json()
     try:
@@ -902,11 +902,32 @@ async def api_command(req: Request):
     from . import attachments
     from .agent import OWNER_KEY, brain
 
+    from . import devreport, filepaths, gem, updater
+
+    plain = text.removeprefix(gem.MARK)
+    if (issue := devreport.parse(plain)) is not None:  # 直接交給開發 session，不經過大腦；附的截圖存在這台
+        try:
+            got = attachments.from_json(body["files"]) if body.get("files") else []
+        except attachments.AttachmentError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+        if not issue and not got:
+            bus.publish("notice", text=devreport.USAGE)
+            return {"accepted": True}
+        bus.publish("notice", text="正在把問題傳給開發 JARVIS 的 session…")
+        devreport.start(issue, got)
+        return {"accepted": True}
+    if (q := filepaths.parse(plain)) is not None:
+        bus.publish("notice", text=await asyncio.to_thread(filepaths.text, q))
+        return {"accepted": True}
+    if (go := updater.parse(plain)) is not None:
+        updater.start(go)
+        return {"accepted": True}
+
     files = None
-    if body.get("files"):  # [{name, data(base64)}]：圖片、PDF、Office、文字檔
+    if body.get("files"):  # [{name, data(base64)}]：什麼檔案都收
         try:
             files = attachments.from_json(body["files"])
-            attachments.to_blocks(files)  # 先驗一次，不能收的檔案馬上回報原因
+            await attachments.stash(files)  # 讀不了的存到伺服器；太大、存不進去的馬上回報原因
         except attachments.AttachmentError as e:
             raise HTTPException(status_code=400, detail=str(e)) from None
         text = text or ("Please take a look at this." if speech_lang() == "en" else "請看這個檔案。")
@@ -975,9 +996,8 @@ async def api_command(req: Request):
         bus.publish("notice", text="已清除這段對話的上下文（長期記憶還在）。")
         return {"accepted": True}
 
-    from . import gem, skills
+    from . import skills
 
-    plain = text.removeprefix(gem.MARK)
     if plain in ("/", "/skills"):
         bus.publish("notice", text=skills.menu())
         return {"accepted": True}
@@ -1009,7 +1029,24 @@ async def api_skills(req: Request):
     _guard(req)
     from . import skills
 
-    return {"items": [{k: s[k] for k in ("cmd", "name", "description")} for s in skills.listing()]}
+    from . import ponytail
+
+    return {**skills.panel(), "pony": ponytail.level(), "ponyLevels": ponytail.LEVELS}
+
+
+@router.post("/api/skills")
+async def api_skills_edit(req: Request):
+    """SKILLS 面板：改什麼時候啟用（name＋mode），或寫程式 session 的精簡等級（pony）。"""
+    _guard(req)
+    from . import ponytail, skills
+
+    b = await req.json()
+    try:
+        if b.get("pony"):
+            return {"pony": ponytail.set_level(str(b["pony"]))}
+        return skills.set_mode(str(b.get("name") or ""), str(b.get("mode") or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
 
 
 @router.post("/api/cancel")
@@ -1149,6 +1186,161 @@ async def api_sessions_board_edit(req: Request):
         raise HTTPException(status_code=409, detail=str(e)[:400]) from None
 
 
+@router.get("/api/sessions/new")
+async def api_session_new_options(req: Request):
+    """「＋」表單：可以選的專案、裝置、模型、資料夾。"""
+    _guard(req)
+    from . import newsession
+
+    return await newsession.options()
+
+
+@router.post("/api/sessions/new")
+async def api_session_new(req: Request):
+    """action=name 只取名；其他＝開 session（主人按「開始」就是同意，不再跳卡片）。"""
+    _guard(req)
+    from . import newsession, sessions
+
+    b = await req.json()
+    try:
+        if b.get("action") == "name":
+            return {"name": await newsession.suggest(*(str(b.get(k) or "")[:600] for k in ("project", "task", "host", "cwd")))}
+        r = await newsession.start(b)
+    except (sessions.SessionError, ValueError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:500]) from None
+    bus.publish("notice", text=f"開好了：{r['host']} 的「{r['name']}」" + ("，先待命，之後可以叫 Jarvis 傳任務給它。" if r["idle"] else "，已經開始做。"))
+    return r
+
+
+@router.get("/api/sessions/chat")
+async def api_session_chat(req: Request, id: str, off: int = -1, n: int = 60):
+    """一個 session 的對話（off 之後的新內容）和狀態：對話視窗每幾秒問一次。"""
+    _guard(req)
+    from . import live, sesschat, sessions
+
+    try:
+        return await sesschat.view(id[:64], off, n)
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.post("/api/sessions/chat")
+async def api_session_say(req: Request):
+    """主人在對話視窗直接跟它說話。按送出就是主人同意，不跳確認卡片。"""
+    _guard(req)
+    from . import live, sesschat, sessions
+
+    b = await req.json()
+    try:
+        return {"ok": True, "how": await sesschat.say(str(b.get("id") or "")[:64], str(b.get("text") or ""), bool(b.get("voice")))}
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.get("/api/sessions/ask")
+async def api_session_ask(req: Request, id: str):
+    """這個 session 停在哪、有哪些選項（專案頁裡直接回覆用）。"""
+    _guard(req)
+    from . import live, session_alerts, sessions
+
+    try:
+        return await session_alerts.ask(id[:64])
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.post("/api/sessions/answer")
+async def api_session_answer(req: Request):
+    """主人在專案頁直接回答：pick（index、stamp）／reply（text）／ignore。按下去就是主人同意，不再跳確認卡片。"""
+    _guard(req)
+    from . import live, session_alerts, sessions
+
+    b = await req.json()
+    if b.get("action") not in ("pick", "reply", "ignore"):
+        raise HTTPException(status_code=400, detail="不認得的 action")
+    try:
+        return {"ok": True, "result": await session_alerts.answer(str(b.get("id") or "")[:64], b["action"], str(b.get("text") or "")[:live.MAX_TEXT],
+                                                                  int(b.get("index", -1)), str(b.get("stamp") or ""))}
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.get("/api/projects")
+async def api_projects(req: Request):
+    """PROJECTS 面板：每個專案的摘要、session（開著的和以前的）、worktree。"""
+    _guard(req)
+    from . import projects, session_alerts, worktrees
+
+    return projects.panel(session_alerts.board(), worktrees.latest())
+
+
+@router.post("/api/projects")
+async def api_projects_edit(req: Request):
+    """reorder（ids，拖曳排序；空的＝自動）／assign（把 session 歸到某個專案）。"""
+    _guard(req)
+    from . import projects
+
+    b = await req.json()
+    if b.get("action") == "reorder" and isinstance(b.get("ids"), list) and len(b["ids"]) <= 100:
+        projects.reorder([str(x)[:40] for x in b["ids"]])
+        return {"ok": True}
+    if b.get("action") == "assign" and re.fullmatch(r"[0-9a-fA-F-]{8,64}", str(b.get("session") or "")):
+        try:
+            projects.assign(b["session"], str(b.get("project") or "")[:40], str(b.get("host") or "")[:40], str(b.get("name") or "")[:80])
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+        return {"ok": True}
+    raise HTTPException(status_code=400, detail="不認得的 action")
+
+
+@router.get("/api/worktrees")
+async def api_worktrees(req: Request):
+    """Claude session 用的 git worktree：各改了多少、哪個 session 在用（面板用）。"""
+    _guard(req)
+    from . import worktrees
+
+    return {"items": [{k: v for k, v in w.items() if k not in ("inode", "locked")} for w in await worktrees.scan(fresh=req.query_params.get("fresh") == "1")]}
+
+
+@router.get("/api/worktrees/diff")
+async def api_worktree_diff(req: Request):
+    _guard(req)
+    from . import sessions, worktrees
+
+    q = req.query_params
+    w = next((w for w in await worktrees.scan() if w["path"] == q.get("path") and w["host"] == q.get("host")), None)
+    if not w:
+        raise HTTPException(status_code=404, detail="這個 worktree 已經不在了")
+    try:
+        text = await worktrees.diff(w)
+    except sessions.SessionError as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+    return {"text": text, "truncated": len(text.encode()) >= worktrees.MAX_DIFF}
+
+
+@router.post("/api/worktrees")
+async def api_worktree_edit(req: Request):
+    """面板上直接按的：merge／remove（會失去東西時先回 needs_confirm，主人再確認一次才帶 force）／notes（傳修改意見）。"""
+    _guard(req)
+    from . import live, sessions, worktrees
+
+    b = await req.json()
+    action, path = b.get("action"), str(b.get("path") or "")
+    if action not in ("merge", "remove", "notes") or not path.startswith("/"):
+        raise HTTPException(status_code=400, detail="不認得的 action")
+    try:
+        w = await worktrees.find(path, str(b.get("host") or ""))
+        if w["path"] != path:
+            raise sessions.SessionError("這個 worktree 已經不在了")
+        if action == "merge":
+            return await worktrees.merge(w)
+        if action == "remove":
+            return await worktrees.remove(w, force=b.get("force") is True)
+        return {"result": await worktrees.send_notes(w, worktrees.clean_notes(b.get("notes")))}
+    except (sessions.SessionError, live.LiveError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:600]) from None
+
+
 @router.get("/ui/vendor/{name}")
 async def vendor_file(name: str):
     if name not in VENDOR:
@@ -1161,15 +1353,20 @@ async def vendor_file(name: str):
 async def api_approve(req: Request):
     _guard(req)
     body = await req.json()
+    if body.get("keep"):  # 主人正在卡片上改內容：不要讓它逾時
+        return {"ok": broker.keep(str(body.get("req_id", "")))}
+    draft = body.get("text") if isinstance(body.get("text"), str) else None  # 主人在卡片上改過的內容
+    if draft is not None and len(draft) > 6000:
+        raise HTTPException(status_code=400, detail="太長了（上限 6000 字）")
     if "say" in body:  # 語音對話中主人口頭回答：聽得出是哪個選項才算
-        answer, alive = broker.resolve_spoken(str(body.get("req_id", "")), str(body.get("say", "")))
+        answer, alive = broker.resolve_spoken(str(body.get("req_id", "")), str(body.get("say", "")), draft)
         if answer is None and alive:
             raise HTTPException(status_code=422, detail="聽不出是同意還是取消")
         if answer is not None:
             log.info("口頭回答確認卡片：%r → %s", str(body.get("say", ""))[:60], answer)
             return {"answer": answer}
         raise HTTPException(status_code=410, detail="已逾時或已回答")
-    answer = broker.resolve(str(body.get("req_id", "")), str(body.get("index", "")))
+    answer = broker.resolve(str(body.get("req_id", "")), str(body.get("index", "")), draft)
     if answer is None:
         raise HTTPException(status_code=410, detail="已逾時或已回答")
     return {"answer": answer}

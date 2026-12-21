@@ -198,10 +198,27 @@ async def on_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def on_slash(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    """/skills 列出全部；/<skill 指令> 內容＝手動啟用那個 skill。"""
+    """/report、/path、/update 直接處理；/skills 列出全部；/<skill 指令> 內容＝手動啟用那個 skill。"""
     from . import skills
 
     text = (update.message.text or "").strip()
+    from . import devreport, filepaths, updater
+
+    if (issue := devreport.parse(text)) is not None:
+        if not issue:
+            await update.message.reply_text(devreport.USAGE)
+            return
+        try:
+            await update.message.reply_text(f"已經把問題傳給「{await devreport.send(issue, where=' Telegram ')}」。")
+        except Exception as e:  # noqa: BLE001
+            await update.message.reply_text(f"問題回報沒送成功：{str(e)[:300]}")
+        return
+    if (q := filepaths.parse(text)) is not None:
+        await send_text(ctx.application, filepaths.text(q), voice=False)
+        return
+    if (go := updater.parse(text)) is not None:
+        await updater.run(go, update.message.reply_text)
+        return
     if skills.slash(text)[0]:
         await _run_brain(update, ctx, text)
     else:
@@ -209,7 +226,7 @@ async def on_slash(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def on_model(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    """/model 看目前設定；/model auto|haiku|sonnet|opus|qwen 切換。"""
+    """/model 看目前設定；/model auto|haiku|sonnet|opus|qwen|mistral 切換。"""
     from . import router
 
     arg = " ".join(ctx.args or []).strip()

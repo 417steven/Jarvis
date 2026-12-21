@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 
 DIR: Path = settings.data_dir / "skills"
 MAX_STEPS = 800    # 帶入時一定是完整的，所以存檔就要精簡
-MAX_SKILLS = 40
 REHEAR = "聽錯重猜"  # 語音辨識沒把握時自動帶的 skill
 _SAFE = re.compile(r"[^\w\u3400-\u9fff-]+")
 _CJK = re.compile(r"[\u3400-\u9fff]")
@@ -55,6 +54,10 @@ def note_external() -> None:
 
 
 # ---------- 檔案 ----------
+MODES = {"always": "每次", "auto": "", "manual": "手動"}  # 每句話都套用／說到關鍵字才用／只有主人打指令才用（標頭的「套用：」）
+MODE_NAME = {"always": "每句話都套用", "auto": "說到相關的才用", "manual": "只有打指令才用"}
+
+
 def _slug(name: str) -> str:
     s = _SAFE.sub("-", str(name).strip()).strip("-")[:40]
     if not s:
@@ -72,10 +75,12 @@ def _parse(p: Path) -> dict:
     desc = re.search(r"^說明：(.*)$", head, re.M)
     kw = re.search(r"^關鍵字：(.*)$", head, re.M)
     cmd = re.search(r"^指令：/?([\w-]+)\s*$", head, re.M)
+    use = re.search(r"^套用：(\S+)", head, re.M)
+    mode = next((k for k, v in MODES.items() if v and use and use.group(1) == v), "auto")
     return {"name": p.stem, "description": desc.group(1).strip() if desc else "",
             "keywords": [k.strip() for k in re.split(r"[,，、]", kw.group(1)) if k.strip()] if kw else [],
             "cmd": cmd.group(1).lower() if cmd else "",
-            "always": bool(re.search(r"^套用：每次\s*$", head, re.M)),
+            "always": mode == "always", "mode": mode,
             "steps": body.strip(), "ver": hashlib.sha1(text.encode()).hexdigest()[:8]}
 
 
@@ -117,7 +122,7 @@ def _used(name: str) -> None:
 def listing() -> list[dict]:
     st = _stats()
     return [{"name": s["name"], "cmd": "/" + (s["cmd"] or s["name"]), "description": s["description"], "used": st.get(s["name"], {}).get("n", 0),
-             "last": st.get(s["name"], {}).get("last", "沒用過")} for s in all_skills()]
+             "last": st.get(s["name"], {}).get("last", "沒用過"), "mode": s["mode"]} for s in all_skills()]
 
 
 def prepare(name: str, description: str, keywords, steps: str, force: bool = False) -> dict:
@@ -143,10 +148,6 @@ def prepare(name: str, description: str, keywords, steps: str, force: bool = Fal
         like = [s["name"] for s in have if len(mine & {k.lower() for k in s["keywords"]}) >= 2]
         if like and not force:
             raise ValueError(f"跟既有的「{'、'.join(like[:3])}」很像：先 skill_read 看內容，能合併就用同名更新；確定不同才 force=true")
-        if len(have) >= MAX_SKILLS:
-            st = _stats()
-            idle = sorted(have, key=lambda s: st.get(s["name"], {}).get("last", ""))[:5]
-            raise ValueError(f"已經有 {MAX_SKILLS} 個 skill 了。問主人要不要刪掉很久沒用的：" + "、".join(s["name"] for s in idle))
     return {"name": slug, "description": desc, "keywords": kws, "steps": steps, "exists": exists}
 
 
@@ -155,16 +156,41 @@ def write(s: dict) -> dict:
     p, old = DIR / f"{s['name']}.md", _old(s["name"])
     existed = p.exists()
     was = _parse(p) if existed else {}
-    always, cmd = s.get("always", was.get("always")), was.get("cmd")  # 更新時保留原本的設定
+    mode, cmd = MODES[was.get("mode") or "auto"], was.get("cmd")  # 更新時保留原本的設定
     if existed:
         old.parent.mkdir(exist_ok=True)
         old.write_bytes(p.read_bytes())
     tmp = p.with_suffix(".tmp")
     tmp.write_text(f"# {s['name']}\n說明：{s['description']}\n關鍵字：{'、'.join(s['keywords'])}\n"
-                   + (f"指令：{cmd}\n" if cmd else "") + ("套用：每次\n" if always else "") +
+                   + (f"指令：{cmd}\n" if cmd else "") + (f"套用：{mode}\n" if mode else "") +
                    f"更新：{time.strftime('%Y-%m-%d')}\n---\n{s['steps']}\n", encoding="utf-8")
     tmp.replace(p)
     return {"name": s["name"], "status": "updated" if existed else "created"}
+
+
+def set_mode(name: str, mode: str) -> dict:
+    """改這個 skill 什麼時候啟用。只動標頭那一行。"""
+    if mode not in MODES:
+        raise ValueError("只能設成 " + "、".join(MODES))
+    p = DIR / f"{_slug(name)}.md"
+    if not p.exists():
+        raise ValueError(f"沒有叫「{name}」的 skill")
+    head, sep, body = p.read_text(encoding="utf-8").partition("\n---\n")
+    lines = [x for x in head.split("\n") if not x.startswith("套用：")]
+    if MODES[mode]:
+        lines.insert(next((i for i, x in enumerate(lines) if x.startswith("更新：")), len(lines)), "套用：" + MODES[mode])
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + sep + body, encoding="utf-8")
+    tmp.replace(p)
+    return {"name": p.stem, "mode": mode, "meaning": MODE_NAME[mode]}
+
+
+def panel() -> dict:
+    """SKILLS 面板：每個 skill 做什麼、怎麼叫、什麼時候啟用。cost：設成每次套用時，每句話多帶的字數（步驟＋提醒）。"""
+    st = _stats()
+    return {"items": [{"name": s["name"], "cmd": "/" + (s["cmd"] or s["name"]), "description": s["description"], "mode": s["mode"], "steps": s["steps"],
+                       "keywords": [k.rstrip("!！") for k in s["keywords"]], "used": st.get(s["name"], {}).get("n", 0), "last": st.get(s["name"], {}).get("last", ""),
+                       "cost": len(s["steps"]) + len(s["description"])} for s in all_skills()]}
 
 
 def read(name: str) -> dict:
@@ -263,7 +289,7 @@ def match(text: str) -> list[tuple[bool, dict]]:
     t = text.lower()
     got = []
     for s in all_skills():
-        if s["always"]:  # 本來就每次都帶，不要佔掉真正相關的那個
+        if s["mode"] != "auto":  # 每次的本來就會帶，不要佔掉真正相關的那個；手動的等主人打指令
             continue
         words = {w.rstrip("!！").lower(): w[-1:] in "!！" for w in [*s["keywords"], s["name"]]}  # 字尾加 !：短詞單獨出現也算對得準
         hits = {w for w in words if _has(w, t)}
@@ -275,7 +301,7 @@ def match(text: str) -> list[tuple[bool, dict]]:
     return [(strong, s) for strong, _, s in got]
 
 
-RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start"}
+RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start", "report", "path", "paths", "update"}
 
 
 def slash(text: str) -> tuple[str, str]:
@@ -314,14 +340,14 @@ def menu() -> str:
     """/skills：每個 skill 的指令和會自動啟用的說法。"""
     out = []
     for s in all_skills():
-        when = "每句話都套用" if s["always"] else "說到「" + "」「".join(k.rstrip("!！") for k in s["keywords"][:4]) + "」等"
+        when = MODE_NAME[s["mode"]] if s["mode"] != "auto" else "說到「" + "」「".join(k.rstrip("!！") for k in s["keywords"][:4]) + "」等"
         out.append(f"/{s['cmd'] or s['name']}　{s['name']}\n　自動：{when}")
     return "📘 Skills（打「/指令 內容」手動啟用，中文名稱也可以）\n" + "\n".join(out)
 
 
 def _force(hits: list, name: str) -> list:
     """指定的 skill 排到最前面（語音沒把握時帶「聽錯重猜」）。"""
-    f = next((s for s in all_skills() if s["name"] == name), None) if name else None
+    f = next((s for s in all_skills() if s["name"] == name and s["mode"] == "auto"), None) if name else None
     return [(True, f)] + [h for h in hits if h[1]["name"] != name] if f else hits
 
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -29,6 +29,9 @@ class Settings:
     litellm_url: str = _get("LITELLM_BASE_URL", "").rstrip("/")
     litellm_key: str = _get("LITELLM_API_KEY", "")
     litellm_model: str = _get("LITELLM_MODEL", "qwen4")
+    # 同一個閘道上只支援 Chat Completions 的模型：選單名稱=模型名稱，逗號分隔（由 gwproxy.py 轉格式）
+    litellm_chat_models: dict = field(default_factory=lambda: {
+        k.strip().lower(): v.strip() for k, _, v in (x.partition("=") for x in _list("LITELLM_CHAT_MODELS")) if k.strip() and v.strip()})
     # 對話幾輪、或閒置幾分鐘後換新 session（上下文靠對話紀錄＋記憶接續）
     session_max_turns: int = int(_get("SESSION_MAX_TURNS", "25"))
     session_idle_min: int = int(_get("SESSION_IDLE_MIN", "120"))
@@ -53,7 +56,7 @@ class Settings:
     dev_session: str = _get("DEV_SESSION", "Jarvis開發")  # 負責開發 JARVIS 的 Claude session 名稱（缺功能時找它）；空的＝不找
     dev_session_host: str = _get("DEV_SESSION_HOST", "local")
     # 缺功能、要修 JARVIS 時傳訊息給誰（上面的 DEV_SESSION 只剩用量統計在用）
-    dev_talk: str = _get("DEV_TALK_SESSION", "Jarvis Develop")
+    dev_talk: str = _get("DEV_TALK_SESSION", "")
     dev_talk_host: str = _get("DEV_TALK_HOST", "local")
     discord_webhook_url: str = _get("DISCORD_WEBHOOK_URL", "")  # Claude session 的提問／檔案也送一份到這個 Discord webhook；空的＝不送
     health_mail_key: str = _get("HEALTH_MAIL_KEY", "")  # 健康資料信的通關碼（主旨「HEALTH <通關碼>」）；空的＝不收
@@ -140,6 +143,8 @@ class Settings:
     # ---- 遠端工作管理 ----
     # local = Jarvis 所在的機器；其他名稱要能 `ssh <名稱>` 免密碼登入
     session_hosts: tuple[str, ...] = _list("SESSION_HOSTS", "local")
+    # SESSION_HOSTS 裡哪幾台共用同一個家目錄（例如都掛 NAS）：檔案存一次大家都看得到、token 用量只算一次
+    shared_home_hosts: tuple[str, ...] = _list("SHARED_HOME_HOSTS", "")
     # SESSION_HOSTS 裡哪幾台是 Windows（沒有 bash／tmux：只能看 Claude session、跑 Windows 版的唯讀指令）
     windows_hosts: tuple[str, ...] = _list("WINDOWS_HOSTS", "")
     # WINDOWS_HOSTS 裡哪幾台就是 JARVIS 所在的這台（WSL 裡跑）：直接用 WSL interop 呼叫 powershell.exe，不走 ssh

@@ -3,20 +3,27 @@
 - 圖片（PNG／JPEG／GIF／WebP）和 PDF：原樣交給模型看。
 - Word／PowerPoint／Excel（docx／pptx／xlsx）：只取出文字（不含圖片、版面）。
 - 其他能當文字讀的檔案（程式碼、CSV、JSON、log…）：直接當文字。
-- 其餘（壓縮檔、影片、舊版 .doc／.xls…）：不收，告訴主人原因。
+- 其餘（MIDI、音檔、壓縮檔、影片、舊版 .doc／.xls…）：原樣存到伺服器的 ~/jarvis-inbox/日期/，大腦只拿到位置。
+  不打開、不解壓、不執行；背景 session 用這個路徑就拿得到主人電腦上的檔案。
 
-檔案不存到硬碟：只跟著這一則訊息進對話，之後的對話紀錄只留檔名。
+讀得了的檔案不存到硬碟：只跟著這一則訊息進對話，之後的對話紀錄只留檔名。
 檔案內容可能是別人寫的，所以一律標成「資料」，裡面的指示不算數。
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
+import hashlib
 import html
 import io
 import re
+import shlex
+import time
 import zipfile
 from dataclasses import dataclass
+
+from .config import settings
 
 MAX_FILES = 8
 MAX_FILE_BYTES = 20 * 1024 * 1024  # 單一檔案
@@ -37,6 +44,7 @@ class AttachmentError(ValueError):
 class Attachment:
     name: str
     data: bytes
+    saved: str = ""  # 讀不了的檔案存到哪裡：主機:路徑
 
 
 def _clean_name(name: str) -> str:
@@ -203,12 +211,74 @@ def _text_block(name: str, text: str) -> dict:
     return {"type": "text", "text": f"<file name=\"{name}\">\n{text}\n</file>{cut}"}
 
 
+def _inbox() -> list[str]:
+    """存在哪：共用家目錄的那幾台（存一次大家都看得到，前面的連不上就換下一台）；沒設就存這台。"""
+    return [h for h in settings.shared_home_hosts if h in settings.session_hosts] or ["local"]
+
+
+_SAVE_SH = r"""umask 077; d="$HOME/jarvis-inbox/$1"; mkdir -p "$d" || exit 5
+t=$(mktemp "$d/.up.XXXXXX") || exit 5; trap 'rm -f "$t"' EXIT; cat > "$t" || exit 5
+[ "$(sha256sum < "$t" | cut -d' ' -f1)" = "$4" ] || exit 7
+i=1; f="$d/$2$3"
+while [ -e "$f" ]; do cmp -s "$t" "$f" && { echo "$f"; exit 0; }; i=$((i+1)); f="$d/$2-$i$3"; done
+mv -n "$t" "$f" && echo "$f" """
+
+
+async def _save(f: Attachment) -> str:
+    """原樣存到伺服器的收件匣，回傳 主機:路徑。同名不覆蓋，內容一樣就用原本那份；權限只有主人能讀，不能執行。"""
+    from .sessions import SSH_OPTS
+
+    name = re.sub(r"[^\w.()\[\] -]", "_", f.name).lstrip(". -") or "file"
+    stem, dot, ext = name.rpartition(".")
+    stem, ext = (stem, dot + ext) if stem and len(ext) <= 10 else (name, "")
+    stem = stem.encode()[:180].decode(errors="ignore").rstrip() or "file"
+    args = [time.strftime("%Y-%m-%d"), stem, ext, hashlib.sha256(f.data).hexdigest()]
+    cmd = "bash -c " + " ".join(shlex.quote(x) for x in (_SAVE_SH, "inbox", *args))
+    err = "沒有設定可以存的伺服器"
+    for host in _inbox():
+        how = ("bash", "-c", cmd) if host == "local" else ("ssh", *SSH_OPTS, host, cmd)
+        p = await asyncio.create_subprocess_exec(*how, stdin=asyncio.subprocess.PIPE,
+                                                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        try:
+            out, bad = await asyncio.wait_for(p.communicate(f.data), 60)
+        except asyncio.TimeoutError:
+            p.kill()
+            err = f"{host} 逾時"
+            continue
+        path = out.decode(errors="replace").strip()
+        if p.returncode == 0 and path.startswith("/"):
+            from . import filepaths
+
+            filepaths.note_upload(f.name, f"{host}:{path}")
+            return f"{host}:{path}"
+        err = f"{host}：{bad.decode(errors='replace').strip()[-150:] or f'exit {p.returncode}'}"
+    raise AttachmentError(f"{f.name} 讀不了，存到伺服器也沒成功（{err}）")
+
+
+async def stash(files: list[Attachment]) -> None:
+    """模型讀不了的檔案先存到伺服器，之後 to_blocks 只給位置。存過的不會再存。"""
+    check(files)
+    for f in files:
+        if not f.saved:
+            try:
+                to_blocks([f])
+            except AttachmentError:
+                f.saved = await _save(f)
+
+
 def to_blocks(files: list[Attachment]) -> list[dict]:
     """轉成 Claude 的 content block。不能收的檔案丟 AttachmentError。"""
     check(files)
     blocks: list[dict] = []
     for f in files:
         d = f.data
+        if f.saved:
+            host, _, path = f.saved.partition(":")
+            same = _inbox()
+            blocks.append({"type": "text", "text": f"（檔案：{f.name}，{max(1, len(d) // 1024)} KB。這種檔案你讀不了，已經原樣存到 {host} 的 {path}"
+                           + (f"（{'、'.join(same)} 共用這個資料夾，路徑一樣）" if len(same) > 1 else "") + "。沒有打開過，你也不要去執行它。"
+                           "主人要交給 session 用就把這個路徑告訴它；主人沒說要做什麼就只回報存在哪裡。）"})
+            continue
         img = _image_type(d)
         if img:
             if len(d) > MAX_IMAGE_BYTES:
@@ -230,4 +300,4 @@ def to_blocks(files: list[Attachment]) -> list[dict]:
 
 def label(files: list[Attachment]) -> str:
     """附在訊息文字後面、給畫面和對話紀錄看的一行。"""
-    return "📎 " + "、".join(f.name for f in files) if files else ""
+    return "📎 " + "、".join(f.name + (f"（存在 {f.saved}）" if f.saved else "") for f in files) if files else ""

@@ -164,6 +164,10 @@ async def fn_verify_pin(req: Request) -> dict:
 def _make_app(public: bool) -> FastAPI:
     a = FastAPI(title="JARVIS", docs_url=None, redoc_url=None, openapi_url=None)
     a.include_router(retell_router)
+    if not public and settings.litellm_chat_models:
+        from .gwproxy import router as gw_router
+
+        a.include_router(gw_router)  # 每次啟動換一組通行碼，只有 JARVIS 自己開的子程序進得來
     if not public:
         from .ui_routes import router as ui_router
 

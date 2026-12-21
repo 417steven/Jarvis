@@ -19,7 +19,7 @@ import logging
 import re
 import time
 
-from . import live, sessions, win_host, whendone
+from . import live, sessions, tokenuse, win_host, whendone
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -35,6 +35,8 @@ CHECK_EVERY = 180  # 沒長的期間，每隔這麼久再查一次還有沒有�
 _board_cur: dict[str, dict] = {}  # 最近一次掃描的結果
 _info: dict[str, dict] = {}  # host:id → {state, detail, since}
 _gone: dict[str, dict] = {}  # 做到一半不見的：留 30 分鐘
+_models: dict[str, list] = {}  # session id → [狀態時間, 模型]：狀態變過才再讀一次紀錄
+_reading: set[str] = set()
 # 面板分組（主人要求 2026-12-20）：需回覆（含一天內停下來的 BLOCKED）→ 工作中 → 做完 → 其他（失敗、不見、已擱置、IDLE）
 _GROUP = {"waiting": 0, "asking": 0, "blocked": 0, "working": 1, "stuck": 1, "finished": 2}
 DONE_KEEP = 86400  # 做完超過一天就當閒置
@@ -48,6 +50,34 @@ def _set(key: str, state: str, detail: str | None = None) -> None:
     i["state"] = state
     if detail is not None:
         i["detail"] = " ".join(detail.split())[:240]
+
+
+async def _read_models(cur: dict[str, dict]) -> None:
+    """每個 session 現在用什麼模型（面板用）。同一台的一次讀完。"""
+    todo: dict[str, dict] = {}
+    rows = [(e["host"], e["a"]["id"], e["stamp"]) for e in cur.values()]
+    rows += [(a["host"], a.get("sessionId") or "", a.get("startedAt")) for a in sessions.BACKGROUND if f"{a['host']}:{a.get('sessionId')}" not in cur]
+    for host, sid, stamp in rows:
+        old = _models.get(sid)
+        if sid and sid not in _reading and (not old or old[0] != stamp or not old[1]):
+            todo.setdefault(host, {})[sid] = stamp
+    if len(_models) > 400:
+        keep = {r[1] for r in rows}
+        for k in [k for k in _models if k not in keep]:
+            _models.pop(k)
+
+    async def one(host: str, ids: dict) -> None:
+        _reading.update(ids)
+        try:
+            got = await live.models(host, list(ids))
+            for sid, stamp in ids.items():
+                _models[sid] = [stamp, got.get(sid) or (_models.get(sid) or [0, ""])[1]]
+        except Exception as e:  # noqa: BLE001  連不到：下一輪再讀
+            log.debug("讀 %s 的模型失敗：%s", host, e)
+        finally:
+            _reading.difference_update(ids)
+
+    await asyncio.gather(*(one(h, i) for h, i in todo.items()))
 
 
 def _remember(host: str, a: dict, t: dict | None) -> None:
@@ -77,7 +107,9 @@ async def _classify_idle(host: str, a: dict, key: str, after_work: bool) -> None
     if e and e["status"] in WORKING:
         return  # 讀的期間又開始忙了
     ask = live._asks(t) if t else ""
-    if ask:
+    if t and t.get("error"):  # 停在 API 錯誤（額度用完、模型連不上…）
+        _set(key, "failed", t["error"])
+    elif ask:
         _set(key, "asking", ask)
     else:
         _set(key, "finished" if after_work else "idle", ((t or {}).get("texts") or [""])[-1])
@@ -140,7 +172,7 @@ def _prefs() -> dict:
     from .storage import read_json
 
     d = read_json(_prefs_file(), {}) or {}
-    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or [])}
+    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or []), "ignored": dict(d.get("ignored") or {})}
 
 
 def _save_prefs(d: dict) -> None:
@@ -152,6 +184,109 @@ def _save_prefs(d: dict) -> None:
 def reorder(ids: list[str]) -> None:
     """主人拖曳後的順序（空的＝回到照狀態自動排）。"""
     _save_prefs({**_prefs(), "order": ids})
+
+
+ASK = ("waiting", "asking", "blocked", "failed")  # 停著等主人的
+_replied: dict[str, float] = {}  # session id → 主人剛在面板上回答的時間：下一次掃描前先當作在做
+_dlg: dict[str, tuple] = {}  # session id → (視窗的時間, 選項, 自己打字的方法)：主人看到的就是這一份，按的時候要對得上
+
+
+def _tail(text: str, n: int = 240) -> str:
+    """最後 n 個字，從一句話的開頭開始。"""
+    t = " ".join(text.split())
+    if len(t) <= n:
+        return t
+    t = t[-n:]
+    m = re.search(r"[。！？!?]|\.\s", t[: n // 2])
+    return "…" + (t[m.end():].strip() if m else t)
+
+
+def _choices(text: str) -> list[str]:
+    """問題裡列出來的選項（1. 2. 3. 或 A. B.）：最後連續的那一組。看不出來就沒有。"""
+    out, last = [], None
+    for x in text[-2500:].split("\n"):
+        m = re.match(r"\s{0,4}(?:[-*]\s+)?\**(?:選項|方案|Option)?\s*(\d|[A-Ha-h])\**[.)、：:．]\**\s+(\S.*)", x)
+        if m:
+            k = m[1].upper()
+            if k in ("1", "A"):
+                out = []
+            elif last is None or ord(k) != ord(last) + 1:
+                out, last = [], None
+                continue
+            out.append(f"{k}. " + re.sub(r"[*`]", "", m[2]).strip()[:120])
+            last = k
+    return out if 2 <= len(out) <= 8 and re.search(r"[?？]", text[-2500:]) else []
+
+
+async def ask(sid: str) -> dict:
+    """這個 session 在等什麼：確認視窗的選項，或它最後說的話。"""
+    x = next((b for b in board() if b["id"] == sid), None)
+    if not x:
+        raise live.LiveError("面板上已經沒有這個 session 了")
+    host, e = x["host"], _board_cur.get(x["key"])
+    out = {"id": sid, "state": x["state"], "kind": "text", "text": "", "options": [], "free": True, "note": ""}
+    if e and e["status"] == "waiting":
+        if win_host.is_windows(host):
+            return {**out, "kind": "none", "free": False, "text": (await live.waiting_note(host, sid, e["a"])).split("\n")[0], "note": f"{host} 是 Windows，沒辦法從這裡按，要到那台的視窗選"}
+        a = next((a for a in await live.list_sessions(host) if a["id"] == sid), None)
+        d = await live.dialog(host, a) if a and a.get("status") == "waiting" else None
+        if not d:
+            return {**out, "kind": "none", "free": False, "text": x["detail"], "note": "畫面上沒看到選項，可能剛剛已經處理掉了"}
+        _dlg[sid] = (a.get("statusUpdatedAt"), d["options"], d["free"])
+        skip = d["free"][0] if d["free"] and not d["free"][1] else -1  # 「Type something else」由輸入框代替
+        return {**out, "kind": "dialog", "text": d["context"], "free": bool(d["free"]), "stamp": str(a.get("statusUpdatedAt")),
+                "options": [{"i": i, "label": re.sub(r"^\d+\. ", "", l), "desc": c} for i, (l, c) in enumerate(zip(d["labels"], d["descs"])) if i != skip]}
+    t = await _last_turn(host, sid) or {}
+    text = t.get("error") or live._asks(t) or "\n\n".join((t.get("texts") or [""])[-2:])
+    full = "\n\n".join((t.get("texts") or [""])[-2:])
+    return {**out, "text": (full if len(full) > len(text) else text)[-6000:] or x["detail"], "options": [{"i": i, "label": o, "desc": ""} for i, o in enumerate(_choices(full))]}
+
+
+async def answer(sid: str, action: str, text: str = "", index: int = -1, stamp: str = "") -> str:
+    """主人在面板上直接回答：pick 選第幾個、reply 自己打的話、ignore 不理它（到它有新動靜為止）。"""
+    from .approvals import broker
+
+    x = next((b for b in board() if b["id"] == sid), None)
+    if not x:
+        raise live.LiveError("面板上已經沒有這個 session 了")
+    host, key, name, e = x["host"], x["key"], x["name"], _board_cur.get(x["key"])
+    if action == "ignore":
+        d = _prefs()
+        _save_prefs({**d, "ignored": dict([*((k, v) for k, v in d["ignored"].items() if k != sid), (sid, str(x["since"] or 0))][-200:])})
+        return "先不理它了"
+    text = text.strip()
+    if e and e["status"] == "waiting":
+        got = _dlg.get(sid)
+        if not got or str(got[0]) != stamp:
+            raise live.LiveError("它的畫面已經變了，重新看一次再選")
+        when, opts, free = got
+        a = next((a for a in await live.list_sessions(host) if a["id"] == sid), None)
+        if not a:
+            raise live.LiveError("找不到這個 session 了")
+        if action == "reply":
+            if not free or not text:
+                raise live.LiveError("這個視窗只能選，不能打字" if not free else "沒有內容")
+            res = await live.press(host, a, when, opts, free[0], text, free[1])
+        else:
+            if not 0 <= index < len(opts):
+                raise live.LiveError("沒有這個選項")
+            res = await live.press(host, a, when, opts, index)
+        if not res.startswith("已經替你"):
+            _dlg.pop(sid, None)
+            raise live.LiveError(res)
+        live._elsewhere.add(key)
+        broker.drop(key)
+        asyncio.get_running_loop().call_later(5, live._elsewhere.discard, key)
+        mark(sid)
+        said = text or re.sub(r"^\d+\. ", "", opts[index])
+    else:
+        if not text:
+            raise live.LiveError("沒有內容")
+        r = await live.talk(host, sid, text, wait=12)
+        res, said = r["reply"][-1500:] if r["done"] and r["reply"] else "送到了，它回答時會通知你", text
+    _replied[sid] = time.time()
+    live._notes.append(f"- 主人在面板上直接回答了 {host} 的 session「{name}」：{said[:300]}（已經送出，不用再送）")
+    return res
 
 
 def hide(sid: str) -> None:
@@ -192,7 +327,7 @@ async def _note_stopped() -> None:
         except live.LiveError:
             return  # 那台暫時連不上：下次再讀
         _stopped[sid] = {"t": ((t or {}).get("t1") or 0) * 1000 or a.get("startedAt") or 0,
-                         "text": " ".join(((t or {}).get("texts") or [""])[-1].split())[-240:]}
+                         "text": _tail(((t or {}).get("texts") or [""])[-1])}
 
     await asyncio.gather(*(one(s, a) for s, a in want.items() if s not in _stopped))
 
@@ -205,7 +340,7 @@ def board() -> list[dict]:
         a, i = e["a"], _info.get(key) or {}
         out.append({"key": key, "host": e["host"], "name": str(a.get("name") or a["id"][:8]), "kind": a.get("kind") or "",
                     "state": i.get("state") or "idle", "detail": i.get("detail") or "", "since": i.get("since"),
-                    "cwd": a.get("cwd") or "", "followed": a["id"] in followed})
+                    "cwd": a.get("cwd") or "", "followed": a["id"] in followed, "alive": True})
     for x in out:  # 話講完了、但它開的背景指令還在跑
         if _board_cur[x["key"]]["status"] == "shell":
             x.update(state="working", detail=x["detail"] or "背景指令執行中")
@@ -235,7 +370,17 @@ def board() -> list[dict]:
     pref = _prefs()
     pos, hidden = {v: n for n, v in enumerate(pref["order"])}, set(pref["hidden"])
     for x in out:
+        if x["state"] in ASK:
+            sid = x["key"].split(":", 1)[1]
+            if pref["ignored"].get(sid) == str(x["since"] or 0):  # 主人說不理它：有新動靜（時間變了）才再提醒
+                x["state"] = "shelved"
+            elif time.time() - _replied.get(sid, 0) < 45:
+                x.update(state="working", detail="收到你的回覆了")
+    for x in out:
         x["id"] = x["key"].split(":", 1)[1]
+        x["model"] = (_models.get(x["id"]) or [0, ""])[1] or next((m for k, m in sessions.session_models().items() if f"-{k}" in x["name"]), "")
+        b = tokenuse.BURN.get(x["id"])
+        x["tok"] = [b[p][0] for p in ("day", "week", "month")] if b else None
     out = [x for x in out if not sessions.removed(x["id"], 60)
            and (x["id"] not in hidden or x["state"] in ("working", "waiting", "asking", "stuck"))]
     for x in out:
@@ -374,6 +519,7 @@ def _load_prev() -> dict[str, dict]:
     if time.time() - float(d.get("t") or 0) > 600:
         return {}
     _told.update(d.get("told") or {})
+    _models.update(d.get("models") or {})
     _info.update(d.get("info") or {})  # 誰剛做完、誰在問你：重啟後不要全部變成閒置
     return d.get("prev") or {}
 
@@ -382,9 +528,17 @@ def _save_prev(cur: dict[str, dict]) -> None:
     from .storage import write_json
 
     keep = ("host", "status", "stamp", "busy_since")
-    write_json(_state_file(), {"t": time.time(), "info": _info, "told": {k: v for k, v in _told.items() if v > time.time() - 86400},
+    write_json(_state_file(), {"t": time.time(), "info": _info, "models": _models, "told": {k: v for k, v in _told.items() if v > time.time() - 86400},
                                "prev": {k: {**{x: e.get(x) for x in keep}, "a": {x: e["a"].get(x) for x in ("id", "name", "kind", "cwd")}}
                                         for k, e in cur.items()}})
+
+
+_poke = asyncio.Event()
+
+
+def poke() -> None:
+    """剛開了新的 session：馬上再掃一次，不要等 30 秒。"""
+    _poke.set()
 
 
 async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
@@ -427,6 +581,8 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
                         e["busy_since"] = None
                         if p and not first and stamp and p.get("stamp") and _ms(stamp) > _ms(p["stamp"]):
                             _spawn(_remember_last(host, a))
+                            if st == "idle":
+                                _spawn(_classify_idle(host, a, key, True))  # 狀態也要跟著變，不要還停在「等你回覆」
                         if p and not first and not quiet and stamp and p.get("stamp") and _ms(stamp) > _ms(p["stamp"]):
                             _spawn(_report_new(host, a, _ms(p["stamp"]), deliver))  # 兩次掃描之間就答完了
                     # 面板狀態
@@ -497,10 +653,15 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
                 _info.pop(k, None)
             _board_cur.clear()
             _board_cur.update(cur)
+            _spawn(_read_models(dict(cur)))
             await _note_stopped()
             whendone.scan(cur, {h for h, g in zip(hosts, results) if g is not None}, deliver)
             prev, first = cur, False
             _save_prev(cur)
         except Exception:  # noqa: BLE001
             log.exception("session alerts 掃描失敗")
-        await asyncio.sleep(interval)
+        try:
+            await asyncio.wait_for(_poke.wait(), interval)
+        except asyncio.TimeoutError:
+            pass
+        _poke.clear()

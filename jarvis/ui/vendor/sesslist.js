@@ -1,5 +1,13 @@
 /* Sessions 清單共用（桌面版、手機版）：按住 ⋮⋮ 上下拖曳排序（只在同一組 data-g 裡）、按 × 刪除。
    每一列要有 data-id；sessList(清單元素, {api, get, reload, alert}) */
+window.modelChip = (m) => {  // 每個 session 用的模型；綠色＝LiteLLM 閘道的模型，不吃 Claude 額度
+  if (!m) return "";
+  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m), t = c ? c[1][0].toUpperCase() + c[1].slice(1) + " " + c[2] + (c[3] ? "." + c[3] : "") : m[0].toUpperCase() + m.slice(1);
+  const col = c ? "#b9a48c" : "#5fe3b0", e = (s) => s.replace(/[&<>"]/g, "");
+  return `<span class="mdl" style="color:${col};border:1px solid ${col}66;border-radius:3px;padding:0 4px;font:600 9.5px var(--mono, monospace);white-space:nowrap" title="${e(m)}">${e(t)}</span>`;
+};
+window.tk = (n) => n >= 1e9 ? (n / 1e9).toFixed(1) + "B" : n >= 1e8 ? Math.round(n / 1e6) + "M" : n >= 1e5 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "K" : String(n || 0);
+window.tokChip = (t) => t && t[1] ? `<span class="tok" style="white-space:nowrap" title="燒了多少 token（含重讀的對話歷史）\n今天 ${tk(t[0])}\n7 天 ${tk(t[1])}\n30 天 ${tk(t[2])}">${t[0] ? "今天 " + tk(t[0]) : "7 天 " + tk(t[1])}</span>` : "";
 window.sessList = (box, o) => {
   const S = { dragging: false };
   const post = async (body) => {

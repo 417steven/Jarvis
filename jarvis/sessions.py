@@ -8,14 +8,17 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
 import time
 import shlex
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import ponytail
 from .config import settings
 
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
@@ -314,20 +317,89 @@ def _cd(cwd: str) -> str:
     return f"cd {shlex.quote(cwd)} || exit 3"
 
 
-async def start_claude_bg(host: str, cwd: str, prompt: str, name: str) -> str:
-    """在主機上開一個背景 Claude Code session（claude --bg）。"""
+QWEN_FILE = '"$HOME/.config/jarvis/qwen.json"'  # 主人用 scripts/lab_key.py 放的；金鑰只在這個檔裡，不會出現在指令列
+
+
+def session_models() -> dict[str, str]:
+    """開 session 時可以選的閘道模型：{選單名稱: 模型名稱}。"""
+    return {"qwen": settings.litellm_model, **settings.litellm_chat_models} if settings.litellm_url else {}
+
+
+CLAUDE_MODELS = {"opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku", "fable": "Fable"}
+_lab: dict[str, tuple[float, bool]] = {}  # 主機 → (查的時間, 能不能用閘道的模型)
+
+
+async def model_choices(host: str) -> dict[str, str]:
+    """這台開 session 可以選哪些模型：{按鈕文字: 模型}。閘道的要那台裝過金鑰才列。"""
+    out = {CLAUDE_MODELS[k]: k for k in ("opus", "sonnet", "haiku")}
+    lab = session_models()
+    if not lab or host in settings.windows_hosts:
+        return out
+    t, ok = _lab.get(host, (0.0, False))
+    if time.time() - t > (600 if ok else 30):
+        try:
+            ok = (await run(host, f"[ -r {QWEN_FILE} ] && echo yes", timeout=8))[1].strip() == "yes"
+        except SessionError:
+            ok = False
+        _lab[host] = (time.time(), ok)
+    return {**out, **({k.capitalize(): k for k in lab} if ok else {})}
+
+
+def _put_gw() -> str:
+    """閘道不支援 Claude 格式的模型：把轉換程式放到那台（內容有變才寫），再產生它的設定檔。裡面沒有金鑰。"""
+    here, out = Path(__file__).parent, 'd="$HOME/.config/jarvis"; umask 077\n'
+    for f in ("gwconv.py", "host_gw.py"):
+        b = base64.b64encode((here / f).read_bytes()).decode()
+        out += f't="$d/.{f}.$$"; base64 -d <<< {b} > "$t" && {{ if cmp -s "$t" "$d/{f}"; then rm -f "$t"; else mv -f "$t" "$d/{f}"; fi; }} || exit 8\n'
+    return out
+
+
+def _effort(effort: str) -> str:
+    return f"--effort {shlex.quote(effort)} " if effort else ""
+
+
+def _model(host: str, model: str) -> tuple[str, str]:
+    """(先檢查的腳本, claude 的參數)。qwen、mistral：用 LiteLLM 閘道的模型跑，不吃 Claude 額度。"""
+    if model in ("", "claude"):
+        return "", ""
+    if model in CLAUDE_MODELS:
+        return "", f"--model {model} "
+    have = session_models()
+    if model not in have:
+        raise SessionError(f"不能用 {model} 開 session，只有 {'、'.join([*CLAUDE_MODELS, *have])}")
+    if host in settings.windows_hosts:
+        raise SessionError(f"{host} 是 Windows，只能用 Claude 開 session")
+    pre, name = f"[ -r {QWEN_FILE} ] || exit 9\n", shlex.quote(have[model])
+    if model == "qwen":
+        return pre, f"--settings {QWEN_FILE} --model {name} "
+    return (pre + _put_gw() + f'python3 "$d/host_gw.py" setup {name} && python3 "$d/host_gw.py" key >/dev/null || exit 8\n',
+            f'--settings "$HOME/.config/jarvis/mistral.json" --model {name} ')
+
+
+def _no_key(host: str) -> SessionError:
+    return SessionError(f"{host} 還沒有 LiteLLM 閘道的設定。要主人自己在 JARVIS 這台執行一次：{sys.executable} "
+                        f"{settings.data_dir.parent}/scripts/lab_key.py {settings.shared_home_hosts[0] if host in settings.shared_home_hosts else host}")
+
+
+async def start_claude_bg(host: str, cwd: str, prompt: str, name: str, worktree: bool = False, model: str = "", effort: str = "") -> str:
+    """在主機上開一個背景 Claude Code session（claude --bg）。prompt 空的＝先開著待命。worktree：一開始就在 .claude/worktrees/<name> 裡工作。"""
     _check_name(name)
+    pre, flags = _model(host, model)
     if host in settings.windows_hosts:
         from . import win_host
 
         try:
-            out = await win_host.start_bg(_check_host(host), cwd, prompt, name)
+            out = await win_host.start_bg(_check_host(host), cwd, prompt + (f"\n\n{ponytail.rules()}" if prompt and ponytail.rules() else ""), name, model if model in CLAUDE_MODELS else "", effort)
         except win_host.WinError as e:
             raise SessionError(str(e)) from None
         mark_delegated(host, name)
         return out
-    script = f"{_cd(cwd)}\n{CLAUDE} --bg -n {shlex.quote(name)} {shlex.quote(prompt)}"
+    script = f"{pre}{_cd(cwd)}\n{CLAUDE} --bg {flags}{_effort(effort)}{ponytail.flags()}{f'--worktree {shlex.quote(name)} ' if worktree else ''}-n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
     code, out, err = await run(host, script, timeout=60)
+    if pre and code == 9:
+        raise _no_key(host)
+    if pre and code == 8:
+        raise SessionError(f"{host} 上的格式轉換程式沒有開起來：{err.strip()[-300:]}")
     if code:
         raise SessionError(err.strip() or out.strip() or f"exit {code}")
     mark_delegated(host, name)
@@ -348,17 +420,20 @@ jv_screen() {
 TRUST_NOTE = "Claude 停在「要不要信任這個資料夾」的畫面，要主人自己決定：在 {host} 執行 tmux attach -t {name}，選 Yes"
 
 
-async def start_claude_tmux(host: str, cwd: str, name: str, prompt: str = "", cloud: bool = False) -> str:
+async def start_claude_tmux(host: str, cwd: str, name: str, prompt: str = "", cloud: bool = False, model: str = "") -> str:
     """在 tmux 裡開互動式 Claude Code；cloud=True 時改成開一個雲端 session 並接上。"""
     _check_name(name)
     if host in settings.windows_hosts:
         raise SessionError(f"{host} 是 Windows 主機，沒有 tmux：開 session 只能用 mode=background")
+    pre, flags = _model(host, model)
+    if cloud and flags:
+        raise SessionError("雲端 session 跑在 Anthropic 那邊，只能用 Claude")
     if cloud:
         inner = f"{CLAUDE} --cloud {shlex.quote(prompt or name)} -n {shlex.quote(name)}"
     else:
-        inner = f"{CLAUDE} -n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
+        inner = f"{CLAUDE} {flags}{ponytail.flags()}-n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
     script = (
-        f"{_cd(cwd)}\n"
+        f"{pre}{_cd(cwd)}\n"
         f"tmux has-session -t {shlex.quote('=' + name)} 2>/dev/null && {{ echo 'tmux session 已存在' >&2; exit 4; }}\n"
         f"tmux new-session -d -s {shlex.quote(name)} -x 160 -y 45 -c {shlex.quote(cwd)} {shlex.quote(inner)} \\; set-option remain-on-exit on || exit 5\n"
         # tmux 說開好了不代表 Claude 有起來：看到畫面、而且撐過 3 秒才算
@@ -381,6 +456,10 @@ echo "$st"
 """
     )
     code, out, err = await run(host, script, timeout=45)
+    if pre and code == 9:
+        raise _no_key(host)
+    if pre and code == 8:
+        raise SessionError(f"{host} 上的格式轉換程式沒有開起來：{err.strip()[-300:]}")
     if code == 6:
         raise SessionError(f"Claude 一開就結束了，session 沒有留下來。它最後的畫面：{err.strip()[:600] or '（空白）'}")
     if code:

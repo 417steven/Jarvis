@@ -215,6 +215,8 @@ async def main() -> int:
     from . import localvoice
 
     tasks.append(asyncio.create_task(localvoice.warmup()))
+    from . import tokenuse
+    tasks.append(asyncio.create_task(tokenuse.watch()))  # 每個 session、專案燒多少 token
     from . import sipcall
     tasks.append(asyncio.create_task(sipcall.serve()))  # 網路電話常駐登入：主人可以從 Linphone 打來
     from . import autocompact

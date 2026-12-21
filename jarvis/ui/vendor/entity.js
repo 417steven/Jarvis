@@ -115,14 +115,14 @@ precision mediump float;
 in vec3 vCol; in float vA; out vec4 o;
 void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; float a = vA*(1.0 - r*4.0); o = vec4(vCol*a, a); }`;
 
-  function sh(type, src) {
+  function sh(type, src, gl) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
     return s;
   }
-  function prog(vs, fs, tf) {
+  function prog(vs, fs, tf, gl) {
     const p = gl.createProgram();
-    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs, gl)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs, gl));
     if (tf) gl.transformFeedbackVaryings(p, [tf], gl.SEPARATE_ATTRIBS);
     gl.linkProgram(p);
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
@@ -140,7 +140,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     bctx = bg.getContext("2d");
     gl = cv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) throw new Error("沒有 WebGL2");
-    pU = prog(UPD, UPD_FS, "vPos"); pR = prog(REN, REN_FS);
+    pU = prog(UPD, UPD_FS, "vPos", gl); pR = prog(REN, REN_FS, null, gl);
     const pos = new Float32Array(N * 4), seed = new Float32Array(N * 4);
     for (let i = 0; i < N; i++) {
       const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u), rr = 0.4 + Math.random() * 0.1;   // 一開始就是平靜那一團（×2.2 = 包住所有節點）
@@ -170,6 +170,36 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
       const r = (b > 0.93 ? 1.6 : 0.8) * d; s.fillRect(Math.random() * starImg.width, Math.random() * starImg.height, r, r);
     }
   }
+
+  // 縮小版的粒子團（session 對話視窗的語音按鈕）：跟主畫面同一套流場和配色，只有粒子、沒有網路。
+  // 回傳 draw(dt, 激動 0～1, 音量 0～1)；不支援 WebGL2 回傳 null
+  E.mini = (c, n = 2600) => {
+    try {
+      const g = c.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false }); if (!g) return null;
+      const u = prog(UPD, UPD_FS, "vPos", g), r = prog(REN, REN_FS, null, g), pos = new Float32Array(n * 4), seed = new Float32Array(n * 4).map(Math.random), B = [], V = [], tf = g.createTransformFeedback();
+      for (let i = 0; i < n; i++) { const y = Math.random() * 2 - 1, a = Math.random() * 6.2832, q = Math.sqrt(1 - y * y), k = 0.2 + Math.random() * 0.32; pos.set([q * Math.cos(a) * k, y * k, q * Math.sin(a) * k, Math.random()], i * 4); }
+      const sb = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, sb); g.bufferData(g.ARRAY_BUFFER, seed, g.STATIC_DRAW);
+      for (let i = 0; i < 2; i++) {
+        B[i] = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, B[i]); g.bufferData(g.ARRAY_BUFFER, pos, g.DYNAMIC_COPY);
+        V[i] = g.createVertexArray(); g.bindVertexArray(V[i]); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 4, g.FLOAT, false, 0, 0);
+        g.bindBuffer(g.ARRAY_BUFFER, sb); g.enableVertexAttribArray(1); g.vertexAttribPointer(1, 4, g.FLOAT, false, 0, 0);
+      }
+      g.bindVertexArray(null); g.bindBuffer(g.ARRAY_BUFFER, null);
+      let k = 0, t = Math.random() * 60, yw = 0, mix = 0;
+      return (dt, e, v) => {
+        t += dt; yw += dt * (0.12 + e * 0.5); mix += ((document.documentElement.classList.contains("rbk") ? 1 : 0) - mix) * Math.min(1, dt * 4);
+        g.useProgram(u.p); g.uniform1f(u.u.uT, t); g.uniform1f(u.u.uDt, dt); g.uniform1f(u.u.uE, e);
+        g.bindVertexArray(V[k]); g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, tf); g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, B[1 - k]);
+        g.enable(g.RASTERIZER_DISCARD); g.beginTransformFeedback(g.POINTS); g.drawArrays(g.POINTS, 0, n); g.endTransformFeedback(); g.disable(g.RASTERIZER_DISCARD);
+        g.bindBufferBase(g.TRANSFORM_FEEDBACK_BUFFER, 0, null); g.bindTransformFeedback(g.TRANSFORM_FEEDBACK, null); k = 1 - k;
+        g.viewport(0, 0, c.width, c.height); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+        const cs = Math.cos(yw), sn = Math.sin(yw), w = c.width; g.useProgram(r.p); g.uniformMatrix3fv(r.u.uM, false, [cs, 0, sn, 0, 1, 0, -sn, 0, cs]);
+        g.uniform2f(r.u.uC, w / 2, w / 2); g.uniform2f(r.u.uRes, w, w); g.uniform1f(r.u.uR, 300); g.uniform1f(r.u.uF, 700); g.uniform1f(r.u.uS, w * 0.3 / 300); g.uniform1f(r.u.uDpr, w / 100);
+        g.uniform1f(r.u.uT, t); g.uniform1f(r.u.uE, e); g.uniform1f(r.u.uRbk, mix); g.uniform1f(r.u.uV, v);
+        g.bindVertexArray(V[k]); g.drawArrays(g.POINTS, 0, n); g.bindVertexArray(null);
+      };
+    } catch (x) { console.error("mini", x); return null; }
+  };
 
   // 現在要多「激動」：0 = 平靜一團、1 = 全散開
   function wantEnergy() {

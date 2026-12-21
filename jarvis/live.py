@@ -89,6 +89,39 @@ async def list_sessions(host: str) -> list[dict]:
         raise LiveError(str(e)) from None
 
 
+_MODEL_SH = r"""
+for id in "$@"; do
+  f=$(ls -t "$HOME"/.claude/projects/*/"$id".jsonl 2>/dev/null | head -1); [ -n "$f" ] || continue
+  echo "$id $(tail -c 600000 "$f" | grep -a '"message":{.*"role":"assistant"' | grep -aoE '[,{]"model":"[A-Za-z0-9][^"]*","?(id|role|content|stop_reason|type|stop_sequence|usage)"?' | tail -1 | cut -d'"' -f4)"
+done; echo '##END'
+"""
+_MODEL_PS = r"""
+foreach ($id in @(__IDS__)) {
+  $f = Get-ChildItem "$env:USERPROFILE\.claude\projects\*\$id.jsonl" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if (-not $f) { continue }
+  $fs = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite'); $n = [int][Math]::Min(600000, $fs.Length); $null = $fs.Seek(-$n, 'End')
+  $buf = New-Object byte[] $n; $got = 0
+  while ($got -lt $n) { $r = $fs.Read($buf, $got, $n - $got); if ($r -le 0) { break }; $got += $r }
+  $fs.Close()
+  $m = [regex]::Matches([Text.Encoding]::UTF8.GetString($buf, 0, $got), '[,{]"model":"([A-Za-z0-9][^"]*)","(?:id|role|content|stop_reason|type|stop_sequence|usage)"')
+  if ($m.Count) { "$id " + $m[$m.Count - 1].Groups[1].Value }
+}
+"##END"
+"""
+
+
+async def models(host: str, ids: list[str]) -> dict[str, str]:
+    """這些 session 最近一次回答用的模型（從對話紀錄讀，唯讀）。還沒回答過的不會列出來。"""
+    ids = [i for i in ids if UUID_RE.match(i)]
+    if not ids:
+        return {}
+    if win_host.is_windows(host):
+        out = (await win_host.ps(host, _MODEL_PS.replace("__IDS__", ",".join(f"'{i}'" for i in ids))))[1].decode(errors="replace")
+    else:
+        out = (await sessions.run(host, "set -- " + " ".join(ids) + _MODEL_SH))[1]
+    return {p[0]: p[1] for p in (x.split() for x in out.splitlines()) if len(p) == 2 and p[0] in ids}
+
+
 def _unparked(sess: list[dict]) -> list[dict]:
     """互動視窗移到背景後會留下一個同名的空殼（parkedJobId 指向真正在跑的那個）：空殼不算。"""
     jobs = {str(a.get("jobId")) for a in sess if a.get("jobId")}
@@ -156,6 +189,37 @@ async def _stopped(host: str, target: str) -> str:
     return ""
 
 
+def parked(host: str, target: str) -> dict | None:
+    """停著的背景 session（問完問題、程式就收掉了）：送話給它＝用同一個 id 接著跑。"""
+    from . import session_alerts
+
+    alive = {e["a"]["id"] for e in session_alerts._board_cur.values()}
+    low = _plain_name(target)
+    hit = [a for a in sessions.BACKGROUND if a.get("host") == host and UUID_RE.match(str(a.get("sessionId") or "")) and a["sessionId"] not in alive
+           and (a["sessionId"] == target or (low and _plain_name(a.get("name")) == low) or (len(target) == 8 and a["sessionId"].startswith(target)))]
+    return {"id": hit[0]["sessionId"], "name": hit[0].get("name"), "cwd": hit[0].get("cwd") or "", "kind": "bg", "status": "parked"} if len(hit) == 1 else None
+
+
+async def _resume(host: str, a: dict, body: str) -> None:
+    """不帶任何參數：它會沿用原本的模型和設定。"""
+    if not a["cwd"]:
+        raise LiveError("不知道它的工作目錄，接不起來")
+    if win_host.is_windows(host):
+        try:
+            out = await win_host._bg(host, a["cwd"], ["--resume", a["id"], body])
+        except win_host.WinError as e:
+            raise LiveError(str(e)) from None
+    else:
+        try:
+            code, out, err = await sessions.run(host, f"cd {shlex.quote(a['cwd'])} || exit 3\n{sessions.CLAUDE} --bg --resume {a['id']} {shlex.quote(body)}", timeout=60)
+        except sessions.SessionError as e:
+            raise LiveError(str(e)) from None
+        if code:
+            raise LiveError(f"接不起來：{(err or out).strip()[-300:]}")
+    if a["id"][:8] not in out or "copy" in out:
+        raise LiveError(f"它沒有接著原本的跑：{out.strip()[:300]}")
+
+
 async def locate(host: str, target: str) -> tuple[str, dict]:
     """在指定的主機找 session。送訊息請主人確認「之前」先呼叫，免得主人按了同意才說找不到。
 
@@ -179,6 +243,8 @@ async def locate(host: str, target: str) -> tuple[str, dict]:
         return host, await resolve(host, target)
     except (LiveError, sessions.SessionError) as e:
         first = e
+    if p := parked(host, target):
+        return host, p
     stopped = await _stopped(host, target)
     if stopped:
         raise LiveError(stopped) from None
@@ -441,12 +507,20 @@ async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing
         raise LiveError("沒有要說的話")
     if len(text) > MAX_TEXT:
         raise LiveError(f"太長了（上限 {MAX_TEXT} 字）")
-    a = await resolve(host, target)
+    try:
+        a = await resolve(host, target)
+    except LiveError:
+        a = parked(host, target)
+        if not a:
+            raise
     sid = a["id"]
     size, _ = await _read(host, sid, -1)
     ref = "ref:" + secrets.token_hex(4)
     typed = False
-    if allow_typing and not win_host.is_windows(host) and str(a.get("status") or "") in TYPE_OK:
+    if a.get("status") == "parked":
+        await _resume(host, a, f"{text}\n\n（經 Jarvis 轉達，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
+        typed = True
+    elif allow_typing and not win_host.is_windows(host) and str(a.get("status") or "") in TYPE_OK:
         typed = await _type(host, a, f"{text} （經 Jarvis 轉達，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
     courier = ""
     if not typed:
@@ -665,6 +739,7 @@ def _turns(entries: list[tuple[int, dict]]) -> list[dict]:
                 cur["files"] += _paths_in(b.get("input"))
         if t or uses:
             cur["ended"] = bool(t) and not uses
+            cur["error"] = t if d.get("isApiErrorMessage") else ""  # 額度用完、模型連不上…：停在錯誤訊息
     if cur["texts"] or cur["asks"] or cur["prompt"]:
         turns.append(cur)
     return turns
@@ -731,12 +806,14 @@ def paths_in_reply(reply: str) -> list[str]:
 
 async def send_files(host: str, name: str, paths: list[str]) -> tuple[list[str], list[str]]:
     """把那台上的檔案直接傳給主人。回傳 (傳出去的檔名, 拿不到的原因)。"""
-    from . import files as files_mod
+    from . import files as files_mod, showfile
 
     got, problems = [], []
     for p in paths:
         try:
-            got += await files_mod.fetch(host, p)
+            one = await files_mod.fetch(host, p)
+            showfile.came_from(host, p, one)
+            got += one
         except Exception as e:  # noqa: BLE001
             problems.append(f"{p}：{e}")
     if got and _deliver:
@@ -783,34 +860,40 @@ def _turn_over(raw: bytes) -> str | None:
 
 # ---------- 確認視窗：讀畫面、跳卡片給主人選、替他按 ----------
 
-_OPT = re.compile(r"^ ([❯ ]) (\S.*)$")
-_CONT = re.compile(r"^ {4,}\S")
+_CUR = re.compile(r"^( {1,4})❯ \S")  # 游標那一行：縮排幾格，其他選項就幾格（權限批准 1 格，AskUserQuestion 2 格）
 _HINT = re.compile(r"esc to cancel|enter to confirm", re.I)
 _asking: set[str] = set()  # 正在問主人的 host:id，避免同一個視窗問兩次
 
 
 def parse_dialog(screen: str) -> dict | None:
-    """從畫面找出確認視窗：選項（含換行接續）、游標在第幾個、上面的說明。找不到回 None。"""
+    """從畫面找出確認視窗：選項（含換行接續）、游標在第幾個、上面的說明。找不到回 None。
+    free：可以自己打字回答的方法（(第幾個選項, 要不要先按 Tab)），沒有就是 None。"""
     lines = [x.rstrip() for x in screen.split("\n")]
     h = max((i for i, x in enumerate(lines) if _HINT.search(x)), default=-1)
-    if h < 0:
+    c = next((i for i in range(h - 1, max(-1, h - 60), -1) if _CUR.match(lines[i])), None)
+    if h < 0 or c is None:
         return None
+    n = len(_CUR.match(lines[c]).group(1))
+    opt, cont = re.compile(rf"^ {{{n}}}([❯ ]) (\S.*)$"), re.compile(rf"^ {{{n + 3},}}\S")
     i = h - 1
     while i >= 0 and not lines[i].strip():
         i -= 1
     block = []
-    while i >= 0 and (_OPT.match(lines[i]) or _CONT.match(lines[i])):
+    while i >= 0 and (opt.match(lines[i]) or cont.match(lines[i])):
         block.append(lines[i])
         i -= 1
-    opts, cur = [], None
+    opts, labels, descs, cur = [], [], [], None
     for x in reversed(block):
-        m = _OPT.match(x)
+        m = opt.match(x)
         if m:
             if m.group(1) == "❯":
                 cur = len(opts)
             opts.append(m.group(2).strip())
+            labels.append(m.group(2).strip())
+            descs.append("")
         elif opts:
             opts[-1] += " " + x.strip()
+            descs[-1] = (descs[-1] + " " + x.strip()).strip()
     if len(opts) < 2 or cur is None:
         return None
     ctx = []
@@ -821,7 +904,12 @@ def parse_dialog(screen: str) -> dict | None:
         if t and not set(t) <= set("╌─━ "):
             ctx.append(t)
         i -= 1
-    return {"options": opts, "cursor": cur, "context": "\n".join(reversed(ctx))}
+    k = next((k for k, o in enumerate(labels) if re.search(r"type something|tell claude", o, re.I)), None)
+    free = (k, False) if k is not None else None
+    if free is None and "tab to amend" in lines[h].lower():
+        k = next((k for k, o in enumerate(labels) if re.match(r"(?:\d+\. )?No\b", o)), None)
+        free = (k, True) if k is not None else None
+    return {"options": opts, "labels": labels, "descs": descs, "cursor": cur, "context": "\n".join(reversed(ctx)), "free": free}
 
 
 _PANE_OK = r"""
@@ -853,7 +941,7 @@ class _Screen:
     async def keys(self, *k: str) -> None:
         await self._run(f"tmux send-keys -t {shlex.quote(self.target)} {' '.join(k)}")
 
-    async def open(self) -> dict | None:
+    async def attach(self) -> None:
         if self.hidden:
             job = str(self.a.get("jobId") or self.a["id"][:8])
             if not re.match(r"^[A-Za-z0-9_-]{4,64}$", job):
@@ -866,6 +954,9 @@ class _Screen:
                                   + "echo '##OK'")
             if "##OK" not in out:
                 raise LiveError("找不到它的 tmux 視窗")
+
+    async def open(self) -> dict | None:
+        await self.attach()
         for _ in range(16):
             d = parse_dialog(await self.capture())
             if d:
@@ -878,9 +969,89 @@ class _Screen:
             await self._run(f"tmux send-keys -t {self.target} C-z 2>/dev/null; sleep 0.6; tmux kill-session -t {self.target} 2>/dev/null; true")
 
 
+async def rename(host: str, target: str, new: str) -> dict:
+    """替開著的 session 改名：在它的畫面打 /rename。只在它閒著的時候做，改完看清單確認。"""
+    sessions._check_name(new)
+    if win_host.is_windows(host):
+        raise LiveError(f"{host} 是 Windows，沒辦法從這裡改名：到那台的 session 裡打 /rename {new}")
+    a = await resolve(host, target)
+    if any(str(x.get("name") or "").lower() == new.lower() for x in await list_sessions(host)):
+        raise LiveError(f"{host} 上已經有叫「{new}」的 session")
+    if str(a.get("status") or "") != "idle":
+        raise LiveError(f"「{a.get('name')}」正在忙，等它做完再改名")
+    scr = _Screen(host, a)
+    if scr.hidden and a.get("kind") != "bg":
+        raise LiveError(f"「{a.get('name')}」開在主人自己的視窗，打不進去：請在那裡打 /rename {new}")
+    try:
+        await scr.attach()
+        await asyncio.sleep(3.5 if scr.hidden else 0.3)
+        await scr.keys("-l", "--", shlex.quote(f"/rename {new}"))
+        await asyncio.sleep(0.8)
+        if not re.search(rf"^\s*[❯>]\s*/rename {re.escape(new)}\s*$", await scr.capture(), re.M):  # 輸入框裡本來有字：把剛打的刪掉，不送出
+            await scr.keys("-N", str(len(f"/rename {new}")), "BSpace")
+            raise LiveError("它的輸入框裡有還沒送出的字，沒有改名")
+        await scr.keys("Enter")
+        await asyncio.sleep(2)
+    finally:
+        await scr.close()
+    if not any(x["id"] == a["id"] and x.get("name") == new for x in await list_sessions(host)):
+        raise LiveError("打了 /rename，但名稱沒有變")
+    if str(a.get("name")) in sessions._delegated():
+        sessions.mark_delegated(host, new)
+    return {"id": a["id"], "old": a.get("name"), "new": new}
+
+
 async def _stamp(host: str, sid: str) -> tuple[str, object]:
     a = next((x for x in await list_sessions(host) if x["id"] == sid), None)
     return (str(a.get("status") or ""), a.get("statusUpdatedAt")) if a else ("gone", None)
+
+
+_elsewhere: set[str] = set()  # 主人已經在面板上回答的 host:id：卡片可以收掉了
+
+
+async def dialog(host: str, a: dict) -> dict | None:
+    scr = _Screen(host, a)
+    try:
+        return await scr.open()
+    finally:
+        await scr.close()
+
+
+async def press(host: str, a: dict, stamp, opts: list[str], want: int, text: str = "", tab: bool = False) -> str:
+    """替主人選第 want 個選項；text：選那一項之後自己打的回覆（tab：要先按 Tab 才能打）。每一步都對過畫面，對不上就不按。"""
+    if await _stamp(host, a["id"]) != ("waiting", stamp):
+        return "那個視窗已經變了（可能你自己按過），我沒有按。"
+    scr = _Screen(host, a)
+    try:
+        d2 = await scr.open()
+        if not d2 or d2["options"] != opts:
+            return "畫面上的選項跟卡片上的不一樣了，我沒有按。"
+        step = want - d2["cursor"]
+        for _ in range(abs(step)):
+            await scr.keys("Down" if step > 0 else "Up")
+            await asyncio.sleep(0.25)
+        await asyncio.sleep(0.3)
+        d3 = parse_dialog(await scr.capture())
+        if not d3 or d3["options"] != opts or d3["cursor"] != want:  # 對不上就不按 Enter，保持原狀
+            return "游標沒有停在你選的那一項，我沒有按 Enter。"
+        if text:
+            if tab:
+                await scr.keys("Tab")
+                await asyncio.sleep(0.4)
+            line = " ".join(text.split())  # 換行會直接送出，壓成一行
+            await scr.keys("-l", "--", shlex.quote(line))
+            await asyncio.sleep(0.6)
+            if "".join(line.split())[:16] not in "".join((await scr.capture()).split()):
+                return "字沒有打進去，我沒有送出。請到那台看一下。"
+        await scr.keys("Enter")
+        await asyncio.sleep(1.5)
+        d4 = parse_dialog(await scr.capture())
+    finally:
+        await scr.close()
+    said = text[:60] if text else opts[want][:60]
+    if d4 and d4["options"] == opts:
+        return f"按了「{said}」，但視窗好像還在，請到那台確認。"
+    return f"已經替你回答「{said}」。" if text else f"已經替你選了「{said}」。"
 
 
 async def answer_prompt(host: str, a: dict, timeout: float = 600) -> str:
@@ -896,47 +1067,20 @@ async def answer_prompt(host: str, a: dict, timeout: float = 600) -> str:
     _asking.add(key)
     try:
         stamp = a.get("statusUpdatedAt")
-        scr = _Screen(host, a)
-        try:
-            d = await scr.open()
-        finally:
-            await scr.close()
+        d = await dialog(host, a)
         if not d:
             return "它雖然在等，但畫面上找不到確認視窗，我沒有按。"
         opts = d["options"]
         labels = [(o if re.match(r"^\d+\.", o) else f"{i + 1}. {o}")[:60] for i, o in enumerate(opts)]
         cancel = "🚫 先不要按"
         q = f"🔐「{name}」（{host}）停在確認視窗：\n\n{d['context']}\n\n選項：\n" + "\n".join(f"{'❯' if i == d['cursor'] else '  '} {o}" for i, o in enumerate(opts))
-        ans = await broker.ask(q[:3500], labels + [cancel], timeout=timeout,
+        ans = await broker.ask(q[:3500], labels + [cancel], timeout=timeout, tag=key,
                                spoken=_say(f"The {say_name(name, a['id'])} session is waiting at a prompt, sir. Which option?", f"{say_name(name, a['id'])} 停在確認視窗，要選哪一個？"))
         if ans is None:
-            return "你沒有回答，我沒有動它。"
+            return "你已經在面板上回答了。" if key in _elsewhere else "你沒有回答，我沒有動它。"
         if ans not in labels:
             return "照你的意思，沒有按。"
-        want = labels.index(ans)
-        if await _stamp(host, a["id"]) != ("waiting", stamp):
-            return "那個視窗已經變了（可能你自己按過），我沒有按。"
-        scr = _Screen(host, a)
-        try:
-            d2 = await scr.open()
-            if not d2 or d2["options"] != opts:
-                return "畫面上的選項跟卡片上的不一樣了，我沒有按。"
-            step = want - d2["cursor"]
-            for _ in range(abs(step)):
-                await scr.keys("Down" if step > 0 else "Up")
-                await asyncio.sleep(0.25)
-            await asyncio.sleep(0.3)
-            d3 = parse_dialog(await scr.capture())
-            if not d3 or d3["options"] != opts or d3["cursor"] != want:  # 對不上就不按 Enter，保持原狀
-                return "游標沒有停在你選的那一項，我沒有按 Enter。"
-            await scr.keys("Enter")
-            await asyncio.sleep(1.5)
-            d4 = parse_dialog(await scr.capture())
-        finally:
-            await scr.close()
-        if d4 and d4["options"] == opts:
-            return f"按了「{opts[want][:60]}」，但視窗好像還在，請到那台確認。"
-        return f"已經替你選了「{opts[want][:60]}」。"
+        return await press(host, a, stamp, opts, labels.index(ans))
     finally:
         _asking.discard(key)
 
@@ -1061,13 +1205,17 @@ async def _ask_permission(f: dict, a: dict, tool: str, detail: str, deliver) -> 
     await deliver(f"🔐「{name}」（{host}）：{msg}", "", [])
 
 
+viewing: dict[str, float] = {}  # session id → 主人最近一次看它對話視窗的時間
+spoken: set[str] = set()  # 主人在對話視窗用說的：這一輪回答完要念出來
+
+
 async def report_turn(host: str, sid: str, name: str, t: dict, deliver, asked: bool = False) -> bool:
     """一輪結束 → 通知主人（live.watch 和 session_alerts 共用，同一輪只報一次）。
 
     Jarvis 問的、或做了 session_alert_min_turn 秒以上：摘要＋念出來，有問題就跳卡片。
     其他短回合：只送文字（介面、Telegram），不念、不呼叫模型。
     """
-    from . import files as files_mod
+    from . import files as files_mod, showfile
     from . import callrules, session_alerts, whendone
 
     ask = _asks(t)
@@ -1076,40 +1224,49 @@ async def report_turn(host: str, sid: str, name: str, t: dict, deliver, asked: b
     secs = max(0.0, t["t1"] - t["t0"])
     paths = list(dict.fromkeys(t["files"]))[:MAX_FILES_PER_REPORT]
     # 交了檔案、主人等著它做完、或這一輪長到開頭沒讀到（算不出真正做了多久）：一律念出來
-    loud = bool(asked or JARVIS_MARK in t["prompt"] or secs >= settings.session_alert_min_turn or paths or t.get("cut") or whendone.get(sid))
+    loud = bool(asked or JARVIS_MARK in t["prompt"] or secs >= settings.session_alert_min_turn or paths or t.get("cut") or whendone.get(sid) or sid in spoken)
+    seeing = time.time() - viewing.get(sid, 0) < 20  # 主人正看著它的視窗：不跳通知、不跳卡片；用說的才念
     if not (loud or paths or settings.session_alert_all):
         return False
+    aloud = sid in spoken
+    spoken.discard(sid)
     session_alerts.mark(sid, t["t1"])  # 先登記再摘要，免得另一條監看同時也報
     got, problems = [], []
     for p in paths:
         try:
-            got += await files_mod.fetch(host, p)
+            one = await files_mod.fetch(host, p)
+            showfile.came_from(host, p, one)
+            got += one
         except Exception as e:  # noqa: BLE001
             problems.append(f"{p}：{e}")
     body = (ask or "\n\n".join(t["texts"][-2:])).strip()
-    if loud and len(body) > 400:
+    if seeing and not aloud:
+        say, lines = "", body[:400]
+    elif loud and len(body) > 400:
         say, lines = await _brief(body)
     else:
         say, lines = "", body[:400] + ("…" if len(body) > 400 else "")
-    head = "❓ 在問你" if ask else "📎 交了檔案" if paths else "✅ 回答完了" if t["ended"] else "⏹️ 停下來了"
+    bad = t.get("error")
+    head = "❌ 出錯停下來了" if bad else "❓ 在問你" if ask else "📎 交了檔案" if paths else "✅ 回答完了" if t["ended"] else "⏹️ 停下來了"
     took = f"，做了約 {round(secs / 60)} 分鐘" if secs >= 60 else ""
     text = f"{head}：「{name}」（{host}{took}）\n{lines}"
     if got:
         text += "\n附檔：" + "、".join(n for n, _ in got)
     if problems:
         text += "\n拿不到的檔案：" + "；".join(problems)[:400]
-    card = bool(loud and ask and on_ask)
+    card = bool(loud and ask and on_ask and not seeing)
     speak = ""
     if loud and not card:
         say = say.rstrip("。.，, ")
         n = say_name(name, sid)
-        speak = (f"{n} 在問你" if ask else f"{n} 回答完了") + (f"：{say}" if say else "") + ("。檔案已經傳給你了" if got else "") + "。"
+        speak = (f"{n} 出錯停下來了" if bad else f"{n} 在問你" if ask else f"{n} 回答完了") + (f"：{say}" if say else "") + ("。檔案已經傳給你了" if got else "") + "。"
     _notes.append(f"- {host} 的 session「{name}」{'問' if ask else '說'}：{lines[:600]}")
-    await deliver(text, speak, got, body if lines != body else "")  # 介面可以展開看全文
+    if got or aloud or not seeing:
+        await deliver(text, speak if aloud or not seeing else "", got, body if lines != body else "")  # 介面可以展開看全文
     if card:  # 在問主人：交給 Jarvis 念出來並跳卡片給主人選
         await on_ask(host, name, lines)
     if t["ended"]:  # 電話規則（開頭被切掉的長回合當作做很久）
-        callrules.on_session(host, name, sid, "asks" if ask and not got else "done", 1e9 if t.get("cut") else secs, bool(got))
+        callrules.on_session(host, name, sid, "failed" if bad else "asks" if ask and not got else "done", 1e9 if t.get("cut") else secs, bool(got))
     whendone.on_turn(sid, t["ended"], bool(got), bool(ask), deliver)
     return True
 

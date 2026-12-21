@@ -27,6 +27,8 @@ TARGET_STALE = 6 * 3600
 ROOT = settings.data_dir / "shown"
 _ID = re.compile(r"^[0-9a-f]{16}$")
 
+_origin: dict[tuple[str, int], tuple[str, str]] = {}  # (檔名, 大小) → (主機, 完整路徑)：session 交來的檔案，送出前先記
+
 _active: dict[str, float] = {}  # 裝置代號 -> 最後操作時間
 
 
@@ -84,11 +86,27 @@ def _cleanup() -> None:
             shutil.rmtree(d, ignore_errors=True)
 
 
+def came_from(host: str, path: str, got: list[tuple[str, bytes]]) -> None:
+    """記下從哪裡拿來的，/path 才說得出位置。"""
+    for n, d in got:
+        _origin[(_safe_name(n), len(d))] = (host, path if path.replace("\\", "/").rsplit("/", 1)[-1] == n else path.rstrip("/\\") + "/" + n)
+    while len(_origin) > 300:
+        _origin.pop(next(iter(_origin)))
+
+
+def origin(m: dict) -> str:
+    """完整路徑：傳整個資料夾時，path 記的是資料夾。"""
+    p = str(m.get("path") or "")
+    return p if p.replace("\\", "/").rsplit("/", 1)[-1] == m["name"] else p.rstrip("/\\") + "/" + m["name"]
+
+
 def _store(name: str, data: bytes, host: str, path: str, note: str) -> dict:
     fid = secrets.token_hex(8)
     d = ROOT / fid
     d.mkdir(parents=True, exist_ok=True)
     name = _safe_name(name)
+    if not host:
+        host, path = _origin.get((name, len(data)), ("", ""))
     (d / name).write_bytes(data)
     kind, mime = _kind(name)
     m = {"id": fid, "name": name, "size": len(data), "kind": kind, "mime": mime,
@@ -141,7 +159,7 @@ def get(fid: str) -> tuple[dict, Path] | None:
     return (m, f) if f.is_file() else None
 
 
-def recent(n: int = 20) -> list[dict]:
+def recent(n: int = 60) -> list[dict]:
     if not ROOT.exists():
         return []
     out = []

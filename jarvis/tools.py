@@ -776,6 +776,26 @@ async def project_save(args: dict) -> dict:
         return _err(str(e))
 
 
+@tool("ponytail", "精簡寫碼模式和 token 監控。action：burn＝每個專案、session 今天／7 天／30 天燒多少 token；level＝設等級（value：lite、full、ultra、off），之後開的 session 都照它寫程式；"
+      "text＝拿要傳給 session 的固定文字（value：rules、review、audit、debt）。",
+      {"type": "object", "properties": {"action": {"type": "string", "enum": ["burn", "level", "text"]}, "value": {"type": "string"}}, "required": ["action"]})
+async def ponytail_tool(args: dict) -> dict:
+    from . import ponytail, projects, skills
+
+    v = str(args.get("value") or "").strip().lower()
+    try:
+        if args["action"] == "burn":
+            return _untrusted(projects.burn(), "claude-logs")
+        if args["action"] == "level":
+            if not v:
+                return _ok({"level": ponytail.level()})
+            skills._owner_only()
+            return _ok({"level": ponytail.set_level(v), "meaning": ponytail.LEVELS[v], "note": "只影響之後新開的 session"})
+        return _ok({"text": ponytail.ASK.get(v) or (ponytail.rules() or ponytail.RULES["full"])})
+    except (ValueError, PermissionError) as e:
+        return _err(str(e))
+
+
 @tool("token_usage", "token 都花在哪：最近幾天每個 Claude session、JARVIS 自己、模型、哪句要求、哪個工具輸出各佔多少比例。"
       "days：預設 7，0＝今天，最多 30。session：只看名稱含這個字的 session（JARVIS＝只看你自己）。只讀紀錄、不花 token。剩餘額度另外用 claude_usage。",
       {"type": "object", "properties": {"days": {"type": "number"}, "session": {"type": "string"}}})
@@ -1273,15 +1293,22 @@ async def get_work_output(args: dict) -> dict:
     "在某台主機開一個 Claude Code session 執行任務。mode：background（claude --bg，跑完會自己結束，"
     "用 get_work_output kind=claude 看進度）、tmux（在 tmux 裡開互動式，之後可用 send_to_tmux 繼續下指令）、"
     "cloud（在 claude.ai 雲端開 session，本機用 tmux 接著）。會先請主人確認。"
-    "Windows 主機只能用 background，cwd 填 Windows 路徑（例 C:\\Users\\名字\\Documents\\專案），而且要是那台已經信任過的專案目錄。",
+    "Windows 主機只能用 background，cwd 填 Windows 路徑（例 C:\\Users\\名字\\Documents\\專案），而且要是那台已經信任過的專案目錄。"
+    "要改 git 專案的程式、又不想動到原本的檔案（或有別的 session 在改）：worktree=true。主人要同一個任務做幾個版本來比：copies=2～4。"
+    "主人這次有指定模型才填 model；沒指定就不要填、也不用先問，確認卡片會讓主人選。"
+    "Claude Code 是跑 session 的程式（讀寫檔案、下指令），模型是另外選的：選 Qwen、Mistral 就完全不用 Claude 模型，不吃額度。",
     {
         "type": "object",
         "properties": {
             "host": {"type": "string"},
             "cwd": {"type": "string", "description": "工作目錄，絕對路徑"},
             "prompt": {"type": "string", "description": "要交給它的任務"},
-            "name": {"type": "string", "description": "session 名稱，英數字、-、_"},
+            "name": {"type": "string", "description": "短名稱：英文小寫「專案-在做什麼」，2～3 個字，24 字元內，例 shop-eval、music-demo（規則見 skill「session取名」）。不要寫模型、主機、日期"},
             "mode": {"type": "string", "enum": ["background", "tmux", "cloud"]},
+            "worktree": {"type": "boolean", "description": "在獨立的 git worktree（自己的分支和檔案）裡做；只有 Linux 主機的 background 可以"},
+            "model": {"type": "string", "enum": [*sessions.CLAUDE_MODELS, *sessions.session_models()], "description": "主人指定的模型。cloud 不能選；Qwen、Mistral 只有 Linux 主機可以，名稱會加上模型名"},
+            "effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "主人指定思考程度才填；qwen 不能用 medium"},
+            "copies": {"type": "integer", "description": "同一個任務開幾個 session 各做一版（2～4，每個都吃額度），名稱會加 -1、-2…"},
             "summary": {"type": "string", "description": "念給主人確認用的一句話：要它做什麼。英文模式用英文、to 開頭；中文模式用中文。不要寫路徑、ID"},
         },
         "required": ["host", "cwd", "prompt", "name", "mode", "summary"],
@@ -1289,21 +1316,110 @@ async def get_work_output(args: dict) -> dict:
 )
 async def start_claude_session(args: dict) -> dict:
     host, cwd, prompt, name, mode = args["host"], args["cwd"], args["prompt"], args["name"], args["mode"]
-    q = f"🤖 要在 {host} 開 Claude Code（{mode}）嗎？\n名稱：{name}\n目錄：{cwd}\n任務：{prompt}"
-    if not await broker.confirm(q[:3500], spoken=_say(
-            f"Should I start a new session on {host}" + (f" {s}" if (s := _ID_LIKE.sub("", str(args.get("summary") or "")).strip(" .。")) else "") + ", sir?",
-            f"要在 {host} 開一個新的 session" + (f"，{s}" if (s := str(args.get("summary") or "").strip(" .。")) else "") + "嗎？")):
+    from . import worktrees
+
+    copies = max(1, min(int(args.get("copies") or 1), worktrees.MAX_COPIES))
+    wt = bool(args.get("worktree")) or copies > 1
+    model, lab = str(args.get("model") or ""), sessions.session_models()
+    choices = {} if model or mode == "cloud" else await sessions.model_choices(host)
+    if model:
+        try:
+            sessions._model(host, model)
+        except sessions.SessionError as e:
+            return _err(str(e))
+        if mode == "cloud":
+            return _err("雲端 session 跑在 Anthropic 那邊，只能用預設的 Claude。要選模型就用 mode=background。")
+    if wt:  # 先找好 git 專案：不能用就直接說，不要讓主人白按確認
+        if mode != "background":
+            return _err("worktree 和 copies 只能配 mode=background。")
+        try:
+            sessions._check_name(name)
+            cwd = await worktrees.repo_of(host, cwd)
+        except sessions.SessionError as e:
+            return _err(str(e))
+    q = (f"🤖 要在 {host} 開 session（{mode}{'，獨立分支' if wt else ''}{f'，用 {model.capitalize()}' if model else ''}）嗎？{'選一個模型就開始' if choices else ''}\n名稱：{'、'.join(worktrees.names(name, copies))}\n目錄：{cwd}"
+         + (f"\n會開 {copies} 個 session 各做一版，額度也是 {copies} 倍" if copies > 1 and model not in lab else f"\n會開 {copies} 個 session 各做一版" if copies > 1 else "") + f"\n任務：{prompt}"
+         + ("\n（Qwen、Mistral 不吃 Claude 額度）" if any(m in lab for m in choices.values()) else ""))
+    spoken = _say(
+            (f"Should I start {copies} parallel sessions on {host}" if copies > 1 else f"Should I start a new session on {host}") + (f" using {model.capitalize()}" if model else "") + (f" {s}" if (s := _ID_LIKE.sub("", str(args.get("summary") or "")).strip(" .。")) else "") + ", sir?"
+            + (f" Which model: {', '.join(list(choices)[:-1])}, or {list(choices)[-1]}?" if choices else ""),
+            f"要在 {host} 開{f'{copies} 個' if copies > 1 else '一個新的'} session" + (f"（用 {model.capitalize()}）" if model else "") + (f"，{s}" if (s := str(args.get("summary") or "").strip(" .。")) else "") + "嗎？"
+            + (f"用哪個模型：{'、'.join(list(choices)[:-1])}，還是 {list(choices)[-1]}？" if choices else ""))
+    if choices:
+        model = choices.get(await broker.ask(q[:3500], [*choices, "❌ 取消"], 300, spoken) or "", "")
+        if not model:
+            return _err("主人沒有核准。")
+    elif not await broker.confirm(q[:3500], spoken=spoken):
         return _err("主人沒有核准。")
+    if model in lab and model not in name.lower():  # 之後送修改意見時，看名稱就知道用哪個模型
+        name = name[:55] + "-" + model
     try:
-        if mode == "background":
-            out = await sessions.start_claude_bg(host, cwd, prompt, name)
+        if wt:
+            out = await worktrees.start(host, cwd, prompt, name, copies, model)
+        elif mode == "background":
+            out = await sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=str(args.get("effort") or ""))
         else:
-            out = await sessions.start_claude_tmux(host, cwd, name, prompt, cloud=(mode == "cloud"))
+            out = await sessions.start_claude_tmux(host, cwd, name, prompt, cloud=(mode == "cloud"), model=model)
     except sessions.NotStarted as e:
         return _ok({"status": "waiting_for_owner", "note": str(e)})
     except Exception as e:  # noqa: BLE001
         return _err(f"啟動失敗：{e}")
-    return _ok({"status": "started", "output": out})
+    return _ok({"status": "started", "name": name, "model": model or "主機預設的 Claude", "output": out})
+
+
+@tool(
+    "worktree",
+    "Claude session 在獨立 git worktree（自己的分支）裡改的東西。session 說改好了、主要資料夾卻沒變，通常就是還在這裡沒合併。action："
+    "list（有哪些、各改多少、哪個 session）、diff（改了什麼）、compare（target 填共同名稱，比較同一任務的幾個版本 名稱-1、名稱-2…）、"
+    "show（在介面打開 WORKTREES 面板讓主人自己看、逐行寫意見）、merge（合併回主要資料夾）、remove（刪掉 worktree 和分支）。merge、remove 會先請主人確認。",
+    {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "diff", "compare", "show", "merge", "remove"]},
+            "target": {"type": "string", "description": "worktree、分支或 session 的名稱；list 不用填"},
+            "message": {"type": "string", "description": "merge 用：一句話說改了什麼，會寫進 commit"},
+        },
+        "required": ["action"],
+    },
+)
+async def worktree(args: dict) -> dict:
+    from . import worktrees
+    from .events import bus
+
+    action, target = args["action"], str(args.get("target") or "").strip()
+    try:
+        if action == "list":
+            return _ok([worktrees.brief(w) for w in await worktrees.scan(fresh=True)] or "現在沒有 worktree")
+        if action == "compare":
+            return _untrusted(await worktrees.compare(target), "git-diff")
+        if action == "show" and not target:
+            bus.publish("worktree_show", path="")
+            return _ok("已在介面打開")
+        w = await worktrees.find(target)
+        name = w["name"]
+        if action == "show":
+            bus.publish("worktree_show", path=w["path"])
+            return _ok("已在介面打開")
+        if action == "diff":
+            text = await worktrees.diff(w, 16000)
+            return _untrusted({**worktrees.brief(w), "diff": text, **({"note": "太長，只有前面一部分；要看全部用 show"} if len(text.encode()) >= 16000 else {})}, "git-diff")
+        if action == "merge":
+            if not await broker.confirm(f"🔀 要把 worktree「{name}」合併到 {w['base']} 嗎？\n會改到主要資料夾的檔案：{w['host']}:{w['repo']}\n{worktrees.brief(w)['changed']}"
+                                        + (f"\n有 {w['dirty']} 個檔案還沒 commit，會先幫它 commit" if w["dirty"] else ""),
+                                        spoken=_say(f"Should I merge {name} into {w['base']}, sir? It changes {w['files']} files.", f"要把 {name} 合併到 {w['base']} 嗎？會改到 {w['files']} 個檔案。")):
+                return _err("主人沒有核准。")
+            return _ok(await worktrees.merge(w, str(args.get("message") or "")))
+        lost = await worktrees.losses(w)
+        if not await broker.confirm(f"🗑 要刪掉 worktree「{name}」和它的分支嗎？\n{w['host']}:{w['path']}" + ("\n⚠️ 會失去、而且救不回來：\n" + "\n".join("・" + x for x in lost) if lost else "\n裡面的東西都合併了，不會失去什麼。"),
+                                    spoken=_say(f"Should I delete the {name} worktree, sir?" + (" It still has work that isn't saved anywhere else." if lost else ""),
+                                                f"要刪掉 {name} 這個 worktree 嗎？" + ("裡面還有沒合併或沒存的東西，刪了救不回來。" if lost else ""))):
+            return _err("主人沒有核准。")
+        w = await worktrees.find(w["path"])
+        if set(await worktrees.losses(w)) - set(lost):
+            return _err("主人確認的時候裡面又有新的改動，先不刪。再問一次主人。")
+        return _ok(await worktrees.remove(w, force=bool(lost)))
+    except sessions.SessionError as e:
+        return _err(str(e))
 
 
 _ID_LIKE = re.compile(r"\b(?:[0-9a-f]{8}-[0-9a-f-]{20,}|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,})\b", re.I)
@@ -1337,7 +1453,16 @@ def _tell(name: str, summary: str, text: str, host: str = "") -> str:
 _SUMMARY_ARG = {"type": "string", "description": "念給主人聽、確認用的摘要，一到兩句、口語、講重點（要它做什麼、關鍵條件）。"
                 "英文模式寫英文，接在「Should I tell the X session …」後面，用 to 或 that 開頭（例：to run the fine-tune on server four and five, using every free GPU）；"
                 "中文模式寫中文。不要寫 session ID、路徑、檔名"}
-_NAME_ARG = {"type": "string", "description": "口頭怎麼稱呼這個 session（照主人的語言，用它在做的專案，例 robot project、壽司機器人），不要用 ID"}
+def _changed(old: str, new: str) -> dict:
+    """主人在確認卡片上改過要送的話：讓大腦知道實際送出的是什麼，之後不要拿原本那版說。"""
+    return {"owner_edited_text": new} if old.strip() != new.strip() else {}
+
+
+def _also(changed: dict) -> str:
+    return f"\n主人已經在卡片上把內容改成下面這樣，要重送就用這一版：\n{changed['owner_edited_text']}" if changed else ""
+
+
+_NAME_ARG = {"type": "string", "description": "口頭怎麼稱呼這個 session（照主人的語言，用它在做的專案，例 robot project、網路商店），不要用 ID"}
 
 
 @tool(
@@ -1354,9 +1479,11 @@ async def send_to_tmux(args: dict) -> dict:
     host, name, text = args["host"], args["name"], args["text"]
     from . import live
 
-    if not await broker.confirm(f"⌨️ 要在 {host} 的 tmux「{name}」輸入：\n{text}"[:3500],
-                                spoken=_tell(live.say_name(args.get("spoken_name") or name), args.get("summary") or "", text, host)):
+    final = await broker.confirm_text(f"⌨️ 要在 {host} 的 tmux「{name}」輸入：", text,
+                                      spoken=_tell(live.say_name(args.get("spoken_name") or name), args.get("summary") or "", text, host))
+    if final is None:
         return _err("主人沒有核准。")
+    changed, text = _changed(text, final), final
 
     followed = None
     try:
@@ -1368,8 +1495,8 @@ async def send_to_tmux(args: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         if followed:
             followed()  # 沒送到：不要等一個不會來的回答
-        return _err(f"送出失敗：{e}")
-    return _ok({"status": "sent", **({"note": "它回答完系統會自動通知主人，不用一直查。"} if followed else {})})
+        return _err(f"送出失敗：{e}" + _also(changed))
+    return _ok({"status": "sent", **changed, **({"note": "它回答完系統會自動通知主人，不用一直查。"} if followed else {})})
 
 
 @tool(
@@ -1451,22 +1578,24 @@ async def send_to_claude_session(args: dict) -> dict:
         if not args.get("resend") and live.already_sent(sid, text):
             return _err("幾分鐘前已經把幾乎一樣的話送給它了，它收到後還沒回答完。不要重送，等它回報；主人明講要再送一次才填 resend=true。")
     tail = "（另開副本在背景跑，主人原本的視窗看不到）" if mode == "copy" else "（直接送進正在開著的那個 session）"
-    if not await broker.confirm(f"⌨️ 要對 {host} 的 Claude session「{session}」說：\n{text}\n\n{tail}"[:3500],
-                                spoken=_tell(live.say_name(args.get("spoken_name") or session, sid), args.get("summary") or "", text, host)):
+    final = await broker.confirm_text(f"⌨️ 要對 {host} 的 Claude session「{session}」說：", text, tail,
+                                      spoken=_tell(live.say_name(args.get("spoken_name") or session, sid), args.get("summary") or "", text, host))
+    if final is None:
         return _err("主人沒有核准。")
+    changed, text = _changed(text, final), final
     if mode == "copy":
         try:
             out = await sessions.claude_send(host, session, text)
         except Exception as e:  # noqa: BLE001
-            return _err(f"送出失敗：{e}")
-        return _ok({"status": "sent", "mode": "copy", "output": out})
+            return _err(f"送出失敗：{e}" + _also(changed))
+        return _ok({"status": "sent", "mode": "copy", "output": out, **changed})
     from . import sipcall
 
     if sipcall.in_call():  # 主人在電話上：不要讓他拿著電話乾等幾十秒，背景送，結果另外回報
         t = asyncio.create_task(_talk_later(host, sid, session, text))
         _bg_talk.add(t)
         t.add_done_callback(_bg_talk.discard)
-        return _ok({"status": "sending", "session": session,
+        return _ok({"status": "sending", "session": session, **changed,
                     "note": "正在背景送出。直接跟主人說已經交代下去了，它回答時系統會自動通知；沒送到也會通知。不要重送、不要等它。"})
     try:
         from . import skills
@@ -1475,13 +1604,13 @@ async def send_to_claude_session(args: dict) -> dict:
         cap = 45.0 if skills._turn.get("voice") else 150.0
         r = await live.talk(host, sid, text, wait=min(float(args.get("wait_seconds") or 90), cap))
     except Exception as e:  # noqa: BLE001
-        return _err(f"送出失敗：{e}")
+        return _err(f"送出失敗：{e}" + _also(changed))
     paths = live.paths_in_reply(r["reply"])
     if paths:  # 它交來的檔案直接傳給主人，不用再問
         sent, problems = await live.send_files(host, r["session"], paths)
         r["note"] += (f" 它交的檔案已經直接傳到主人的 Telegram 和 Discord：{'、'.join(sent)}。" if sent else "") + (
             f" 拿不到的檔案：{'；'.join(problems)[:300]}" if problems else "")
-    head = json.dumps({k: r[k] for k in ("session", "how", "done", "note")}, ensure_ascii=False)
+    head = json.dumps({**{k: r[k] for k in ("session", "how", "done", "note")}, **changed}, ensure_ascii=False)
     return _untrusted(f"{head}\n\n它的回覆：\n{r['reply'] or '（還沒有文字回覆）'}", f"{host}:claude:{r['session']}")
 
 
@@ -2029,20 +2158,57 @@ async def skill_save(args: dict) -> dict:
 
 @tool(
     "skill_read",
-    "讀 skill 的步驟；name 留空＝列出全部和使用次數。action：restore 還原上一版（更新後變差、或救回刪掉的），delete 刪掉（主人要求時）。",
-    {"type": "object", "properties": {"name": {"type": "string"}, "action": {"type": "string", "enum": ["read", "restore", "delete"]}}},
+    "讀 skill 的步驟；name 留空＝列出全部和使用次數。action：restore 還原上一版（更新後變差、或救回刪掉的），delete 刪掉（主人要求時），"
+    "always 每句話都套用（預設開啟）、auto 說到相關的才用、manual 只有打指令才用，show 在介面打開 SKILLS 面板讓主人自己看和開關。",
+    {"type": "object", "properties": {"name": {"type": "string"}, "action": {"type": "string", "enum": ["read", "restore", "delete", "always", "auto", "manual", "show"]}}},
 )
 async def skill_read(args: dict) -> dict:
     name, action = str(args.get("name") or "").strip(), args.get("action") or "read"
     try:
+        if action == "show":
+            from .events import bus
+
+            bus.publish("skills_show")
+            return _ok("已在介面打開")
         if not name:
             return _ok(skills.listing())
+        if action in skills.MODES:
+            skills._owner_only()
+            return _ok(skills.set_mode(name, action))
         return _ok(skills.read(name) if action == "read" else skills.change(name, action))
     except (ValueError, KeyError) as e:
         return _err(str(e))
 
 
+@tool(
+    "name_session",
+    "替 session 取短名稱或改名（規則在 skill「session取名」）。new 留空＝照專案和它在做的事想一個；apply=true 就直接改掉（只能改開著而且閒著的，Windows 不行）。",
+    {"type": "object", "properties": {"host": {"type": "string"}, "session": {"type": "string", "description": "現在的名稱或 id"},
+                                      "new": {"type": "string"}, "apply": {"type": "boolean"}}, "required": ["host", "session"]},
+)
+async def name_session(args: dict) -> dict:
+    from . import live, newsession, projects, session_alerts
+
+    host, target, new = args["host"], str(args["session"]).strip(), str(args.get("new") or "").strip()
+    b = next((x for x in session_alerts.board() if x["host"] == host and target in (x["id"], x["name"])), None) or {}
+    old = b.get("name") or target
+    try:
+        if not new:
+            p = next((x["name"] for x in projects.panel(session_alerts.board(), [])["items"] if any(s["id"] == b.get("id") for s in x["sessions"])), "")
+            new = await newsession.suggest(p, b.get("detail") or "", host, b.get("cwd") or "", old)
+            if lab := next((m for m in sessions.session_models() if old.lower().endswith("-" + m)), ""):
+                new += "-" + lab  # 看名稱就知道用哪個模型
+        if not args.get("apply"):
+            return _ok({"old": old, "suggest": new})
+        r = await live.rename(host, target, new)
+        session_alerts.poke()
+        return _ok(r)
+    except (live.LiveError, sessions.SessionError) as e:
+        return _err(str(e) + (f"（建議的名稱：{new}）" if new else ""))
+
+
 ALL_TOOLS = [
+    name_session,
     skill_save,
     skill_read,
     claude_usage,
@@ -2073,6 +2239,7 @@ ALL_TOOLS = [
     gpu_status,
     gpu_jobs,
     token_usage,
+    ponytail_tool,
     project_status,
     project_save,
     identify_song,
@@ -2100,6 +2267,7 @@ ALL_TOOLS = [
     list_work,
     get_work_output,
     start_claude_session,
+    worktree,
     send_to_tmux,
     send_to_claude_session,
     enable_remote_control,

@@ -86,7 +86,8 @@
 
   /* 要你決定的卡片（黃色＝警示，不跟主題走） */
   #cards { flex: none; max-height: 46dvh; overflow-y: auto; padding: 0 var(--pad); display: flex; flex-direction: column; gap: 10px; } #cards:not(:empty) { padding-bottom: 10px; }
-  .card { border: 1px solid rgba(255, 204, 102, .55); background: #17140b; border-radius: 20px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+  .card { border: 1px solid rgba(206, 46, 58, .75); background: linear-gradient(160deg, #4a0a10, #280509); border-radius: 20px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+  .card textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 10px; min-height: 96px; max-height: 34dvh; resize: vertical; background: rgba(0,0,0,.3); color: inherit; border: 1px solid rgba(206, 46, 58, .6); border-radius: 12px; padding: 10px 12px; font: 16px/1.5 inherit; font-family: inherit; } .card .tail { opacity: .7; font-size: 13px; margin-top: 8px; }
   .card .q { white-space: pre-wrap; word-break: break-word; max-height: 24dvh; overflow-y: auto; }
   .card .ops { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   .card button { flex: 1 1 40%; min-height: 48px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255, 204, 102, .4); color: #ffe2a0; font-weight: 600; }
@@ -185,10 +186,12 @@
     <div class="row"><span>粒子動畫<small>想省電可以關掉</small></span><button id="ptSw" class="sw" role="switch" aria-label="粒子動畫"></button></div>
   </div>
 </section>
-<script src="ui/vendor/sesslist.js?v=2"></script>
+<script src="ui/vendor/sesslist.js?v=4"></script>
+<script src="ui/vendor/newsess.js?v=2"></script>
+<script src="ui/vendor/sesschat.js?v=4"></script>
 <script src="ui/vendor/song.js?v=1"></script>
 <script>window.ENTITY_CFG = { n: 34000, geom: () => window.orbGeom() };</script>
-<script src="ui/vendor/entity.js?v=14"></script>
+<script src="ui/vendor/entity.js?v=15"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -220,7 +223,7 @@ function show(ev) {
     case "tool": if (!TOOL_HIDE.has(ev.name)) add("ev tool", "⚙ " + ev.name); break;
     case "error": add("ev error", ev.text); break;
     case "notice": add("ev", ev.full ? ev.text + "\n\n── 全文 ──\n" + ev.full : ev.text); break;
-    case "approval_done": add("ev", ev.answer ? "已回答：" + ev.answer : "確認已逾時"); break;
+    case "approval_done": add("ev", ev.answer ? "已回答：" + ev.answer + (ev.edited ? "（內容改過）" : "") : "確認已逾時"); break;
   }
 }
 
@@ -262,16 +265,25 @@ $("model").addEventListener("change", async (e) => {
 // ---------- 確認卡片 ----------
 const pending = new Map();
 function renderCards() {
-  const box = $("cards"); box.innerHTML = "";
+  const box = $("cards");
+  for (const c of [...box.children]) if (!pending.has(c.dataset.id)) c.remove();   // 還在的不重畫：可能正在上面改字
   for (const [id, a] of pending) {
-    const c = document.createElement("div"); c.className = "card";
-    const q = document.createElement("div"); q.className = "q"; q.textContent = a.question; c.append(q);
+    if ([...box.children].some((c) => c.dataset.id === id)) continue;
+    const c = document.createElement("div"); c.className = "card"; c.dataset.id = id;
+    const q = document.createElement("div"); q.className = "q"; q.textContent = a.edit ? a.edit.head : a.question; c.append(q);
+    let ta = null;
+    if (a.edit) {   // 要送給 session 的話：可以先改再送
+      ta = document.createElement("textarea"); ta.value = a.edit.text; ta.maxLength = 6000; ta.setAttribute("aria-label", "要送出的內容"); c.append(ta);
+      let seen = 0; const alive = () => { if (Date.now() - seen > 40000) { seen = Date.now(); post("api/approve", { req_id: id, keep: true }).catch(() => {}); } };
+      ta.addEventListener("focus", alive); ta.addEventListener("input", () => { alive(); const b = c.querySelector(".ops button"); if (b) b.disabled = !ta.value.trim(); });
+      if (a.edit.tail) { const t = document.createElement("div"); t.className = "tail"; t.textContent = a.edit.tail; c.append(t); }
+    }
     const ops = document.createElement("div"); ops.className = "ops";
     (a.options || []).forEach((label, index) => {
       const b = document.createElement("button"); b.textContent = label;
       b.addEventListener("click", async () => {
         ops.querySelectorAll("button").forEach((x) => (x.disabled = true));
-        const r = await post("api/approve", { req_id: id, index });
+        const r = await post("api/approve", { req_id: id, index, ...(ta ? { text: ta.value } : {}) });
         if (!r.ok) { pending.delete(id); renderCards(); add("ev error", "這個確認已逾時或已回答"); }
       });
       ops.append(b);
@@ -409,10 +421,10 @@ async function send(text, voice = false) {
   finally { sending = false; }
 }
 $("send").addEventListener("click", async () => {
-  const t = ta.value;
+  const t = ta.value, sent = atts.slice();
   if (!(await send(t))) return;  // 沒送成功就留著文字和附件
-  if (ta.value === t) ta.value = "";
-  atts = []; renderAtts();
+  if (ta.value === t) ta.value = ""; else if (t && ta.value.startsWith(t)) ta.value = ta.value.slice(t.length).trimStart();
+  atts = atts.filter((a) => !sent.includes(a)); renderAtts();  // 送出途中又加的留著
 });
 ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("send").click(); } });
 
@@ -669,7 +681,9 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
   const TITLE = { today: "TODAY", todo: "TO-DO", sess: "SESSIONS", set: "SETTINGS" }, SN = { today: "", todo: "", sess: "", set: "" };
   let cur = "", from = null;
   const sn = (k, t) => { SN[k] = t; if (cur === k) $("shN").textContent = t; };
+  const newsBtn = window.NEWS && NEWS.button($("shead"), $("shX"), () => loadSess()); if (newsBtn) newsBtn.hidden = true;
   function sheet(k) {
+    if (newsBtn && k) newsBtn.hidden = k !== "sess";
     if (!k) { B.classList.remove("sheet"); cur = ""; if ($("sheet").contains(document.activeElement)) document.activeElement.blur(); if (from) from.focus({ preventScroll: true }); from = null; return; }
     from = document.activeElement; cur = k; $("shT").textContent = TITLE[k]; $("shN").textContent = SN[k];
     for (const p of document.querySelectorAll(".pg")) p.classList.toggle("on", p.dataset.p === k);
@@ -735,6 +749,7 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
     stuck: ["STUCK", "#ff5c5c"], failed: ["FAILED", "#ff5c5c"], gone: ["GONE", "#ff5c5c"], finished: ["DONE", "#7dff8a"], idle: ["IDLE", "#6b7a8f"] };
   let sessItems = [];
   const sessUI = sessList($("msessL"), { api: "api/sessions/board", get: () => sessItems, reload: () => loadSess(), alert: (t) => alert(t) });
+  if (window.CHAT) Object.assign(CHAT, { states: SS, row: (id) => sessItems.find((x) => x.id === id), rec: (on) => { if (on) stopSpeaking(); } });
   async function loadSess() {
     if (document.hidden) return;
     try {
@@ -748,7 +763,8 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
         const [lb, col] = SS[x.state] || [x.state, "#888"], d = el("div", "s"), st = el("span", "st", lb), m = el("span", "m");
         d.dataset.id = x.id; d.dataset.g = x.group; st.style.color = col;
         const del = el("button", "sdel", "×"); del.type = "button"; del.setAttribute("aria-label", "刪除");
-        m.append(el("span", "nm", x.name), el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "")));
+        const h = el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "") + " "); h.insertAdjacentHTML("beforeend", modelChip(x.model) + " " + tokChip(x.tok));
+        m.append(el("span", "nm", x.name), h);
         d.append(el("span", "sgrip", "⋮⋮"), m, st, del); return d;
       }));
     } catch {}

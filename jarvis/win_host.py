@@ -1,4 +1,4 @@
-"""Windows 主機（例如實驗室的 mypc）：沒有 bash／tmux，能做的事比 Linux 主機少。
+"""Windows 主機（例如 mypc）：沒有 bash／tmux，能做的事比 Linux 主機少。
 
 - 連線：ssh 進去跑 PowerShell（用 -EncodedCommand 送腳本，避開 cmd 的引號規則）。
 - 看得到的東西：Claude 桌面 App／Claude Code 在那台開著的 session（~/.claude/sessions/<pid>.json 有名稱和狀態），
@@ -357,9 +357,9 @@ async def _bg(host: str, cwd: str, args: list[str]) -> str:
     return body
 
 
-async def start_bg(host: str, cwd: str, prompt: str, name: str) -> str:
+async def start_bg(host: str, cwd: str, prompt: str, name: str, model: str = "", effort: str = "") -> str:
     """開一個背景 Claude Code session。回傳 CLI 印的訊息（含短 id）。"""
-    return await _bg(host, cwd, ["-n", name, prompt])
+    return await _bg(host, cwd, [*(["--model", model] if model else []), *(["--effort", effort] if effort else []), "-n", name, *([prompt] if prompt else [])])
 
 
 async def send_to_session(host: str, target: str, text: str) -> str:

@@ -6,7 +6,8 @@ auto 的規則刻意保守、不多花一次模型呼叫：
 - 剛用大模型處理完事情的幾分鐘內，後續短句（「好」「就這樣」）留在大模型，免得事情做到一半換腦。
 確認卡片是程式強制的，跟用哪個模型無關。
 
-qwen：走 LiteLLM 閘道（.env 的 LITELLM_*），一樣用 Claude Code 的迴圈和 jarvis 工具，只是換模型。只有主人指定時才用，auto 不會選到。
+qwen、mistral：走 LiteLLM 閘道（.env 的 LITELLM_*），一樣用 Claude Code 的迴圈和 jarvis 工具，只是換模型。只有主人指定時才用，auto 不會選到。
+LITELLM_CHAT_MODELS 裡的（例如 mistral）閘道不支援 Claude 格式，多經過一層 gwproxy.py 轉換。
 """
 from __future__ import annotations
 
@@ -25,7 +26,9 @@ MODELS = {
 }
 if settings.litellm_url and settings.litellm_key:
     MODELS["qwen"] = settings.litellm_model
+    MODELS.update({k: v for k, v in settings.litellm_chat_models.items() if k != "auto" and k not in MODELS})
 MODES = ("auto", *MODELS)
+_GATEWAY = {v for k, v in MODELS.items() if k not in ("haiku", "sonnet", "opus")}
 
 # 接在 system prompt 後面：這個模型跟 Claude 不一樣的地方
 GATEWAY_NOTE = """
@@ -39,19 +42,31 @@ GATEWAY_NOTE = """
 """
 
 
+# 小模型（LITELLM_CHAT_MODELS）查資料會停不下來，一直重開同一頁：再多講兩條
+SMALL_NOTE = """- 查網路時：搜尋一次、最多再打開 2 個網頁，就要用手上的資料回答。同一個網址不要開第二次；查不完整就先講查到的，並說哪裡還不確定。
+- 一件事最多用 5 次工具。資料夠回答就立刻回答，不用查到完美。
+"""
+
+
+def note(model: str) -> str:
+    if not is_gateway(model):
+        return ""
+    return GATEWAY_NOTE + (SMALL_NOTE if model in settings.litellm_chat_models.values() else "")
+
+
 class GatewayDown(Exception):
     """閘道連不上或回錯誤，而且這回合還沒動過任何工具：可以安全地改用 Claude 重來。"""
 
 
 def is_gateway(model: str) -> bool:
-    return bool(model) and model == MODELS.get("qwen")
+    return model in _GATEWAY
 
 
 _s2t = None
 
 
 def tidy(text: str) -> str:
-    """qwen 偶爾夾簡體字：只換掉「繁體裡沒有」的字（Big5 編不出來的），后、里、只、台 這種兩邊都有的不動。"""
+    """閘道的模型偶爾夾簡體字：只換掉「繁體裡沒有」的字（Big5 編不出來的），后、里、只、台 這種兩邊都有的不動。"""
     global _s2t
 
     def one(c: str) -> str:
@@ -71,13 +86,17 @@ def tidy(text: str) -> str:
         return text
 
 
-def gateway_env() -> dict[str, str]:
+def gateway_env(model: str) -> dict[str, str]:
     """只給這個大腦的 Claude Code 子程序用。設定資料夾另外放：主人的 Claude 登入不會被讀到，也就不可能送到閘道。"""
     home = settings.data_dir / "claude_gateway"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    m = settings.litellm_model
+    m, url, key = model, settings.litellm_url, settings.litellm_key
+    if model in settings.litellm_chat_models.values():  # 連到 JARVIS 自己的轉換層；閘道的金鑰留在那裡
+        from . import gwproxy
+
+        url, key = gwproxy.base_url(), gwproxy.TOKEN
     return {
-        "ANTHROPIC_BASE_URL": settings.litellm_url, "ANTHROPIC_AUTH_TOKEN": settings.litellm_key,
+        "ANTHROPIC_BASE_URL": url, "ANTHROPIC_AUTH_TOKEN": key,
         "ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": "", "CLAUDE_CONFIG_DIR": str(home),
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": m, "ANTHROPIC_DEFAULT_SONNET_MODEL": m, "ANTHROPIC_DEFAULT_OPUS_MODEL": m,
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",

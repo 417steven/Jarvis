@@ -2,7 +2,8 @@
 
 - 來源：各台 Claude session 每做完一輪，把它最後講的話記下來（不用模型）。累積 FOLD_AT 則才用小模型併進摘要一次。
 - 用法：主人的話提到專案名稱或別名 → hint() 直接把摘要帶給大腦；要最新的 → project_status 唯讀看 session 的紀錄，不打擾它。
-- data/projects.json：items（專案）、news（還沒併進摘要的新消息）、map（session id → 專案 id）。只存本機。
+- data/projects.json：items（專案）、news（還沒併進摘要的新消息）、map（session id → 專案 id）、
+  order（面板上主人拖的順序）、pin（主人自己把 session 歸到哪個專案，自動整理不會改掉）。只存本機。
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ import re
 import time
 import uuid
 
+from . import ponytail, tokenuse
 from .config import settings
 from .storage import read_json, write_json
 
@@ -38,7 +40,8 @@ PROMPT = """你替個人助理 JARVIS 維護主人的「專案摘要」，讓它
 
 def _load() -> dict:
     d = read_json(FILE, {}) or {}
-    return {"items": d.get("items") or [], "news": d.get("news") or {}, "map": d.get("map") or {}}
+    return {"items": d.get("items") or [], "news": d.get("news") or {}, "map": d.get("map") or {},
+            "order": d.get("order") or [], "pin": d.get("pin") or {}}
 
 
 def _save(d: dict) -> None:
@@ -136,7 +139,8 @@ async def fold(sid: str, extra: str = "") -> dict | None:
         if not name or not summ or any(p.search(summ) for p, _ in SECRET if _ in ("金鑰", "密碼或金鑰")):
             _save(d)
             return None
-        it = next((x for x in d["items"] if _norm(x["name"]) == _norm(name)), None) or next((x for x in d["items"] if cur and x["id"] == cur["id"]), None)
+        pin = next((x for x in d["items"] if x["id"] == d["pin"].get(sid)), None)  # 主人指定過：只更新那個專案
+        it = pin or next((x for x in d["items"] if _norm(x["name"]) == _norm(name)), None) or next((x for x in d["items"] if cur and x["id"] == cur["id"]), None)
         if it is None:
             it = {"id": uuid.uuid4().hex[:6], "name": name, "aliases": [], "sessions": {}, "summary": ""}
             d["items"].append(it)
@@ -160,6 +164,119 @@ async def fold(sid: str, extra: str = "") -> dict | None:
                 del d["items"][MAX_ITEMS:]
             _save(d)
     return await fold(sid) if again else it
+
+
+# ---------- 介面的 PROJECTS 面板 ----------
+_PATH = re.compile(r"(?:~|/home|/mnt|/data|/nas)[\w./\-]*")
+
+
+def _deep(p: str) -> str:
+    """夠專屬的資料夾才拿來比對（家目錄、共用的 Workspace 底下什麼都有，不算）。"""
+    p = p.replace("~", "/home/" + settings.data_dir.parts[2], 1) if p.startswith("~") and len(settings.data_dir.parts) > 2 else p
+    p = p.split("/.claude/worktrees/")[0].rstrip("/.")
+    n = len([x for x in p.split("/") if x])
+    return p if n >= (5 if p.startswith(("/home/nas", "/mnt", "/nas")) else 3) and not re.search(r"/(Desktop|Documents|Downloads|Workspace)$", p) else ""
+
+
+def panel(board: list[dict], trees: list[dict]) -> dict:
+    """每個專案有哪些 session（開著的和以前的）、哪些 worktree。歸不到專案的放在 other。"""
+    d = _load()
+    pos = {v: n for n, v in enumerate(d["order"])}
+    items = sorted(d["items"], key=lambda x: (pos.get(x["id"], -1), x.get("state") == "done", -x.get("updated", 0)))
+    by_id = {it["id"]: {"id": it["id"], "name": it["name"], "state": it.get("state") or "active", "updated": it.get("updated", 0) * 1000,
+                        "summary": it.get("summary", ""), "note": it.get("note", ""), "sessions": [], "worktrees": []} for it in items}
+    where: dict[str, set] = {it["id"]: {x for x in map(_deep, _PATH.findall(it.get("summary", ""))) if x} for it in items}
+    for sid, rows in d["news"].items():
+        if (pid := d["map"].get(sid)) in where and rows and (x := _deep(rows[-1].get("cwd") or "")):
+            where[pid].add(x)
+
+    def by_path(cwd: str) -> str:
+        cwd = _deep(cwd)
+        hit = [(len(p), pid) for pid, ps in where.items() for p in ps if cwd and (cwd == p or cwd.startswith(p + "/") or p.startswith(cwd + "/"))]
+        return max(hit)[1] if hit else ""
+
+    words = {it["id"]: {w.lower() for n in [it["name"], *(it.get("aliases") or [])] for w in [n, *re.findall(r"[A-Za-z][\w-]{4,}", n)] if len(w) >= 3} for it in items}
+
+    def by_name(name: str) -> str:
+        hit = [(len(w), pid) for pid, ws in words.items() for w in ws if w in name.lower()]
+        return max(hit)[1] if hit else ""
+
+    other: dict = {"sessions": [], "worktrees": []}
+    seen: dict[str, str] = {}
+    for b in board:
+        pid = d["map"].get(b["id"]) or next((it["id"] for it in items if b["id"] in it.get("sessions", {})), "") or by_path(b["cwd"]) or by_name(b["name"])
+        seen[b["id"]] = pid
+        by_id.get(pid, other)["sessions"].append({k: b.get(k) for k in ("id", "host", "name", "kind", "state", "model", "since", "detail")})
+    for it in items:
+        for sid, s in it.get("sessions", {}).items():
+            if sid not in seen:
+                by_id[it["id"]]["sessions"].append({"id": sid, "host": s.get("host"), "name": s.get("name"), "kind": "", "state": "closed", "model": "", "since": None, "detail": ""})
+    for w in trees:
+        pid = seen.get((w["session"] or {}).get("id") or "") or by_path(w["repo"])
+        by_id.get(pid, other)["worktrees"].append({k: w[k] for k in ("path", "host", "name", "branch", "base", "files", "add", "del", "ahead", "dirty", "session")})
+    # 燒了多少 token：開著的、以前的、已經刪掉的 session 都算進專案
+    for x in (*by_id.values(), other):
+        x["burn"] = {p: [0, 0.0] for p in ("day", "week", "month")}
+        for s in x["sessions"]:
+            s["tok"] = [b[p][0] for p in ("day", "week", "month")] if (b := tokenuse.BURN.get(s["id"])) else None
+    shown = {s["id"] for x in (*by_id.values(), other) for s in x["sessions"]}
+    total = {p: sum(b[p][1] for b in tokenuse.BURN.values()) for p in ("day", "week", "month")}
+    for sid, b in tokenuse.BURN.items():
+        if sid == "JARVIS":
+            continue
+        pid = seen.get(sid) or d["map"].get(sid) or next((it["id"] for it in items if sid in it.get("sessions", {})), "") or by_path(b["cwd"]) or by_name(b["name"])
+        x = by_id.get(pid, other)
+        for p in ("day", "week", "month"):
+            x["burn"][p][0] += b[p][0]
+            x["burn"][p][1] += b[p][1]
+        if sid not in shown and not pid and b["week"][0] > 5e5:  # 看不出是哪個專案、又燒得多的：列出來讓主人自己歸
+            other["sessions"].append({"id": sid, "host": b["src"], "name": b["name"], "kind": "", "state": "closed", "model": "", "since": None, "detail": "",
+                                      "tok": [b[p][0] for p in ("day", "week", "month")]})
+        elif sid not in shown:
+            old = x.setdefault("old", {"n": 0, "tok": [0, 0, 0]})
+            old["n"] += 1
+            old["tok"] = [n + b[p][0] for n, p in zip(old["tok"], ("day", "week", "month"))]
+    for x in (*by_id.values(), other):
+        x["burn"] = {p: [v[0], round(100 * v[1] / total[p]) if total[p] else 0] for p, v in x["burn"].items()}
+    return {"items": list(by_id.values()), "other": other, "custom": bool(d["order"]), "level": ponytail.level()}
+
+
+def burn() -> dict:
+    """每個專案和 session 燒了多少（給大腦看的精簡版）。單位：百萬 token。"""
+    from . import session_alerts
+
+    m = lambda v: [round(n / 1e6, 1) for n in v]  # noqa: E731
+    p, rows = panel(session_alerts.board(), []), []
+    for x in (*p["items"], {"name": "沒歸到專案的", **p["other"]}):
+        ss = sorted((s for s in x["sessions"] if s["tok"] and s["tok"][2]), key=lambda s: -s["tok"][1])[:4]
+        rows.append({"project": x["name"], "today_7d_30d": m(v[0] for v in x["burn"].values()), "pct_of_claude_7d": x["burn"]["week"][1],
+                     "sessions": [{"name": s["name"], "host": s["host"], "state": s["state"], "model": s["model"], "today_7d_30d": m(s["tok"])} for s in ss]})
+    j = tokenuse.BURN.get("JARVIS")
+    return {"unit": "百萬 token，含重讀的對話歷史；pct 照 API 價換算，只算 Claude", "projects": sorted(rows, key=lambda r: -r["today_7d_30d"][1]),
+            **({"jarvis_itself": m(j[p][0] for p in ("day", "week", "month"))} if j else {"note": "還在統計，一分鐘後再問"}), "level": p["level"]}
+
+
+def reorder(ids: list[str]) -> None:
+    d = _load()
+    d["order"] = [i for i in ids if any(it["id"] == i for it in d["items"])]
+    _save(d)
+
+
+def assign(sid: str, pid: str, host: str = "", name: str = "") -> None:
+    """主人把 session 歸到某個專案（pid 空的＝不屬於任何專案，之後照樣自動判斷）。"""
+    d = _load()
+    to = next((it for it in d["items"] if it["id"] == pid), None)
+    if pid and not to:
+        raise ValueError("沒有這個專案")
+    old = {}
+    for it in d["items"]:
+        old = it.get("sessions", {}).pop(sid, None) or old
+    d["map"].pop(sid, None)
+    d["pin"].pop(sid, None)
+    if to:
+        to.setdefault("sessions", {})[sid] = {"host": host or old.get("host", ""), "name": name or old.get("name") or sid[:8]}
+        d["map"][sid] = d["pin"][sid] = pid
+    _save(d)
 
 
 # ---------- 使用 ----------
@@ -263,6 +380,7 @@ def save(name: str, note_text: str = "", state: str = "", aliases: list[str] | N
         if merge_into and (not to or to is it):
             raise ValueError(f"找不到要併進去的專案「{merge_into}」")
         d["items"].remove(it)
+        d["pin"] = {s: (to["id"] if to else "") if p == it["id"] else p for s, p in d["pin"].items() if to or p != it["id"]}
         for sid, pid in list(d["map"].items()):
             if pid == it["id"]:
                 if to:

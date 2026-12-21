@@ -25,16 +25,23 @@ PENDING_FILE = settings.data_dir / "pending_approvals.json"
 SendPrompt = Callable[[str, str, list[str]], Awaitable[None]]
 
 
+YES, NO = "✅ 執行", "❌ 取消"
+KEEP, LONGEST = 300, 900  # 主人正在改內容：每次續 5 分鐘，一張卡片最多等 15 分鐘
+
+
 class ApprovalBroker:
     def __init__(self) -> None:
         self._pending: dict[str, tuple[asyncio.Future[str], list[str]]] = {}
         self.spoken: dict[str, str] = {}  # req_id → 念給主人聽的版本（網路電話中由電話問）
         self._send: SendPrompt | None = None
+        self._tags: dict[str, str] = {}  # req_id → 這張卡片在問哪個 session
+        self._cards: dict[str, dict] = {}  # req_id → {question, edit?}；edit = {head, text, tail}：text 可以直接在卡片上改
+        self._until: dict[str, list[float]] = {}  # req_id → [等到什麼時候, 最晚]
 
     def register_sender(self, send: SendPrompt) -> None:
         self._send = send
 
-    async def ask(self, question: str, options: list[str], timeout: float = 90, spoken: str = "") -> str | None:
+    async def ask(self, question: str, options: list[str], timeout: float = 90, spoken: str = "", tag: str = "", edit: dict | None = None) -> str | None:
         """問擁有者一個問題；回傳選到的選項文字，逾時回傳 None。
 
         spoken：語音對話時念給主人聽的簡短版本（不念全文）；主人口頭回答也算數。
@@ -42,36 +49,53 @@ class ApprovalBroker:
         req_id = uuid.uuid4().hex[:8]
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
         self._pending[req_id] = (fut, options)
+        self._tags[req_id] = tag
+        self._cards[req_id] = {"question": question, **({"edit": edit} if edit else {})}
+        now = time.monotonic()
+        self._until[req_id] = [now + timeout, now + max(timeout, LONGEST)]
         self._persist(req_id, question)
         self.spoken[req_id] = spoken or default_spoken(question, options)
         from . import sipcall
 
         bus.publish("approval", req_id=req_id, question=question, options=options,
-                    spoken=self.spoken[req_id], **({"silent": True} if sipcall.in_call() else {}))  # 通話中：電話那頭問，介面不念
+                    spoken=self.spoken[req_id], **({"edit": dict(edit)} if edit else {}), **({"silent": True} if sipcall.in_call() else {}))  # 通話中：電話那頭問，介面不念
         prev_status = bus.state.get("status", "idle")
         bus.set_status("waiting", question.splitlines()[0][:80])
         answer = None
         try:
             if self._send is not None:  # 沒有 Telegram 時只在操作介面上問
-                await self._send(req_id, question, options)
-            answer = await asyncio.wait_for(fut, timeout)
+                await self._send(req_id, question[:3500], options)
+            while not fut.done() and (left := self._until[req_id][0] - time.monotonic()) > 0:  # 等的時候期限可能被延長
+                await asyncio.wait({fut}, timeout=left)
+            answer = fut.result() if fut.done() else None
             return answer
-        except asyncio.TimeoutError:
-            return None
         finally:
             self._pending.pop(req_id, None)
+            self._tags.pop(req_id, None)
+            self._cards.pop(req_id, None)
+            self._until.pop(req_id, None)
             self.spoken.pop(req_id, None)
             self._persist(req_id, None)
-            bus.publish("approval_done", req_id=req_id, answer=answer)
+            new = (edit or {}).get("new")
+            bus.publish("approval_done", req_id=req_id, answer=answer, **({"edited": new} if answer == YES and new else {}))
             bus.set_status(prev_status)
+
+    def drop(self, tag: str) -> None:
+        """主人已經在別的地方回答了：把同一件事的卡片收掉（當作沒回答）。"""
+        for rid, (fut, _) in self._pending.items():
+            if tag and self._tags.get(rid) == tag and not fut.done():
+                fut.set_result(None)
 
     def pending(self) -> list[dict]:
         """給操作介面：目前等你回答的問題。"""
-        data = read_json(PENDING_FILE, {})
-        return [
-            {"req_id": rid, "question": data.get(rid, {}).get("question", ""), "options": opts}
-            for rid, (_, opts) in self._pending.items()
-        ]
+        return [{"req_id": rid, "options": opts, **self._cards.get(rid, {"question": ""})} for rid, (_, opts) in self._pending.items()]
+
+    def keep(self, req_id: str) -> bool:
+        """主人正在卡片上改內容：先不要逾時。"""
+        u = self._until.get(req_id)
+        if u:
+            u[0] = max(u[0], min(time.monotonic() + KEEP, u[1]))
+        return bool(u)
 
     def _persist(self, req_id: str, question: str | None) -> None:
         data = read_json(PENDING_FILE, {})
@@ -91,9 +115,15 @@ class ApprovalBroker:
 
     async def confirm(self, question: str, timeout: float = 300, spoken: str = "") -> bool:
         """是／否的核准。逾時當作否。"""
-        return await self.ask(question, ["✅ 執行", "❌ 取消"], timeout, spoken) == "✅ 執行"
+        return await self.ask(question, [YES, NO], timeout, spoken) == YES
 
-    def resolve_spoken(self, req_id: str, text: str) -> tuple[str | None, bool]:
+    async def confirm_text(self, head: str, text: str, tail: str = "", timeout: float = 300, spoken: str = "") -> str | None:
+        """要送出一段話之前的核准：主人可以在卡片上直接改內容。回傳最後要送的內容；不同意或逾時是 None。"""
+        edit = {"head": head, "text": text, "tail": tail}
+        ok = await self.ask(f"{head}\n{text}" + (f"\n\n{tail}" if tail else ""), [YES, NO], timeout, spoken, edit=edit) == YES
+        return edit.get("new", text) if ok else None
+
+    def resolve_spoken(self, req_id: str, text: str, draft: str | None = None) -> tuple[str | None, bool]:
         """主人口頭回答。回傳 (選到的選項, 這個問題還在不在)；聽不出是哪個選項時選項是 None。"""
         entry = self._pending.get(req_id)
         if not entry:
@@ -101,10 +131,10 @@ class ApprovalBroker:
         index = match_spoken(text, entry[1])
         if index is None:
             return None, True
-        return self.resolve(req_id, str(index)), True
+        return self.resolve(req_id, str(index), draft), True
 
-    def resolve(self, req_id: str, index: str) -> str | None:
-        """按鈕被按下；回傳選到的選項文字，已逾時或無效則回傳 None。"""
+    def resolve(self, req_id: str, index: str, draft: str | None = None) -> str | None:
+        """按鈕被按下；回傳選到的選項文字，已逾時或無效則回傳 None。draft：主人在卡片上改過的內容（只有可以改的卡片才收）。"""
         entry = self._pending.get(req_id)
         if not entry:
             return None
@@ -115,8 +145,12 @@ class ApprovalBroker:
             return None
         if fut.done():
             return None
+        edit = self._cards.get(req_id, {}).get("edit")
+        if edit and draft is not None and answer == YES and draft.strip() and draft.strip() != edit["text"].strip():
+            edit["new"] = draft.strip()
         fut.set_result(answer)
         return answer
+
 
 
 # ---------- 口頭回答 ----------
@@ -133,7 +167,10 @@ _YES = re.compile(
 _YES_SHORT = re.compile(r"^(?:好|對|是|行|嗯|寄|做)")  # 單一個字的同意：整句要很短才算
 _ASKING = re.compile(r"嗎|什麼|怎麼|哪|誰|為什麼|幾|what|why|which|who|how|where|when", re.I)
 _FILLER = re.compile(r"^(?:jarvis|sir|well|um+|uh+|oh|hey|欸|嗯+|喔|那個|那)+", re.I)
-_ORD = [("第一", "first", "one", "1"), ("第二", "second", "two", "2"), ("第三", "third", "three", "3"), ("第四", "fourth", "four", "4")]
+_HEARD = [(re.compile(p), w) for p, w in (
+    (r"(?:claude|克勞德)(?=opus|sonnet|haiku)", ""), (r"claude|克勞德|歐普斯|奧普斯|歐帕斯|opis|opes", "opus"), (r"桑尼特|索尼特|十四行詩?|sonet|sonnets", "sonnet"), (r"俳句|海庫|hiku|haikou", "haiku"),
+    (r"千問|通義|queen|quen|kwen|gwen|quinn", "qwen"), (r"米斯特(?:拉|羅)?|密斯特(?:拉|羅)?|mistrial|mistro|minstrel|mistrel", "mistral"))]
+_ORD = [("第一", "first", "one", "1"), ("第二", "second", "two", "2"), ("第三", "third", "three", "3"), ("第四", "fourth", "four", "4"), ("第五", "fifth", "five", "5")]
 
 
 def _norm(text: str) -> str:
@@ -145,9 +182,20 @@ def match_spoken(text: str, options: list[str]) -> int | None:
     t = _norm(text)
     if not t or len(t) > 40:
         return None
+    # 好幾個選項、其中一個是取消：聽到「不要」就是取消，不要拿去對別的選項
+    stop = [i for i, o in enumerate(options) if _NO_OPT.search(o)] if len(options) > 2 else []
+    if len(stop) == 1:
+        core = _FILLER.sub("", t) or t
+        if _NO.match(core) or (len(core) <= 20 and _NO_ANY.search(core)):
+            return stop[0]
+        if core.startswith("not"):  # 「not Opus」：只說了不要哪個，再問一次
+            return None
     # 選項文字本身（「撥出」「取消」「下午三點」…）
     opts = [_norm(o) for o in options]
-    hits = [i for i, o in enumerate(opts) if o and (o in t or (len(t) >= 2 and t in o))]
+    for rx, word in _HEARD:  # 在選模型：名稱常被聽錯；只說 Claude 就當作 Opus
+        if "opus" in opts:
+            t = rx.sub(word, t)
+    hits = [i for i, o in enumerate(opts) if o and (o in t or (len(t) >= (3 if t.isascii() else 2) and t in o))]
     if len(hits) == 1 and not (len(options) == 2 and (_NO.match(_FILLER.sub("", t) or t) or _NO_ANY.search(t))):
         return hits[0]
     # 兩個選項、一個是「做」一個是「不做」：聽是或否
@@ -163,9 +211,10 @@ def match_spoken(text: str, options: list[str]) -> int | None:
             if _YES.match(core) or (len(core) <= 6 and _YES_SHORT.match(core)):
                 return yes[0]
             return None
-    for i, words in enumerate(_ORD[: len(options)]):
-        if any(w in t for w in words[:3]) or t == words[3]:
-            return i
+    for pick in (lambda w: w[0] in t or w[1] in t, lambda w: w[2] in t or t == w[3]):  # 先認「second」，免得「the second one」被當成 one
+        for i, words in enumerate(_ORD[: len(options)]):
+            if pick(words):
+                return i
     return None
 
 
