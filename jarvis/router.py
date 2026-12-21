@@ -5,6 +5,8 @@ auto 的規則刻意保守、不多花一次模型呼叫：
 - 會讀到外部內容（信件、網頁）或會對外行動的，一律用大模型：小模型比較容易被外部內容帶著走。
 - 剛用大模型處理完事情的幾分鐘內，後續短句（「好」「就這樣」）留在大模型，免得事情做到一半換腦。
 確認卡片是程式強制的，跟用哪個模型無關。
+
+qwen：走 LiteLLM 閘道（.env 的 LITELLM_*），一樣用 Claude Code 的迴圈和 jarvis 工具，只是換模型。只有主人指定時才用，auto 不會選到。
 """
 from __future__ import annotations
 
@@ -21,7 +23,66 @@ MODELS = {
     "sonnet": "claude-sonnet-5-5",
     "opus": "claude-opus-5-5",
 }
+if settings.litellm_url and settings.litellm_key:
+    MODELS["qwen"] = settings.litellm_model
 MODES = ("auto", *MODELS)
+
+# 接在 system prompt 後面：這個模型跟 Claude 不一樣的地方
+GATEWAY_NOTE = """
+
+# 這次的環境（跟上面衝突時以這裡為準）
+- 你沒有 WebSearch。上面凡是說用 WebSearch 的，一律改用 browse_page(query=關鍵字) 搜尋，再用 browse_page(url=…, find=…) 打開看內容。
+- 呼叫工具時名稱要寫完整，前面一定有 mcp__jarvis__，例如 mcp__jarvis__browse_page、mcp__jarvis__list_events（上面為了簡短省略了）。
+  看到「No such tool available」就是少了前綴：補上再叫一次，不要跟主人說功能壞了。
+- 寫中文一律用台灣的繁體字和用語，不要夾雜簡體字，也不要在中文句子裡混英文單字（專有名詞除外）。
+- 工具做完才能說做完了；沒有呼叫工具，就不要說已經查過或已經處理。
+"""
+
+
+class GatewayDown(Exception):
+    """閘道連不上或回錯誤，而且這回合還沒動過任何工具：可以安全地改用 Claude 重來。"""
+
+
+def is_gateway(model: str) -> bool:
+    return bool(model) and model == MODELS.get("qwen")
+
+
+_s2t = None
+
+
+def tidy(text: str) -> str:
+    """qwen 偶爾夾簡體字：只換掉「繁體裡沒有」的字（Big5 編不出來的），后、里、只、台 這種兩邊都有的不動。"""
+    global _s2t
+
+    def one(c: str) -> str:
+        try:
+            c.encode("big5")
+            return "聖" if c == "圣" else c
+        except UnicodeEncodeError:
+            return _s2t.convert(c)
+
+    try:
+        if _s2t is None:
+            import opencc
+
+            _s2t = opencc.OpenCC("s2tw")
+        return re.sub(r"[\u4e00-\u9fff]", lambda m: one(m.group(0)), text)
+    except Exception:  # noqa: BLE001  轉換是錦上添花，壞了就給原文
+        return text
+
+
+def gateway_env() -> dict[str, str]:
+    """只給這個大腦的 Claude Code 子程序用。設定資料夾另外放：主人的 Claude 登入不會被讀到，也就不可能送到閘道。"""
+    home = settings.data_dir / "claude_gateway"
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    m = settings.litellm_model
+    return {
+        "ANTHROPIC_BASE_URL": settings.litellm_url, "ANTHROPIC_AUTH_TOKEN": settings.litellm_key,
+        "ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": "", "CLAUDE_CONFIG_DIR": str(home),
+        "ANTHROPIC_DEFAULT_HAIKU_MODEL": m, "ANTHROPIC_DEFAULT_SONNET_MODEL": m, "ANTHROPIC_DEFAULT_OPUS_MODEL": m,
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "1", "API_TIMEOUT_MS": "90000",
+    }
 
 SHORT = 60  # 字數以內才考慮小模型
 STICKY_SEC = 180  # 大模型回合後這段時間內的後續訊息留在大模型

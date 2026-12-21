@@ -430,7 +430,7 @@ async def api_weather(req: Request):
 
 @router.post("/api/brain/model")
 async def api_brain_model(req: Request):
-    """切換大腦模型：auto（依問題分流）或指定 haiku / sonnet / opus。下一則訊息就生效。"""
+    """切換大腦模型：auto（依問題分流）或指定 haiku / sonnet / opus / qwen（閘道）。下一則訊息就生效。"""
     _guard(req)
     body = await req.json()
     try:
@@ -575,6 +575,10 @@ async def api_voice_spoken(req: Request):
 async def api_voice_stt(req: Request):
     """本地語音辨識：body 是 16 kHz、單聲道、16-bit 的 PCM。"""
     _guard(req)
+    from . import sipcall
+
+    if sipcall.owner_talking():  # 主人正在跟 JARVIS 講電話：介面的麥克風聽到的是同一段話，不另外處理
+        return {"text": "", "in_call": True}  # （2026-12-21：介面把電話裡的話當成新指令，兩邊搶著回答）
     if not localvoice.available():
         raise HTTPException(status_code=503, detail="本地語音模型還沒下載")
     pcm = await req.body()
@@ -867,14 +871,14 @@ async def api_voice_voices_set(req: Request):
 
 async def _music_first(text: str, voice: bool) -> bool:
     """切歌、暫停這類不進大腦的排隊；大腦正在忙時，放音樂也直接做。其他的要排隊就先講一聲，主人才知道不是卡住。"""
-    from . import gem, quickmusic
+    from . import gem, quickmusic, skills
     from .agent import OWNER_KEY, brain
     from .memory import log_turn
 
     who = {"who": "rebekah"} if text.startswith(gem.MARK) else {}
     said = text[len(gem.MARK):] if who else text
     busy = brain.busy(OWNER_KEY)
-    r = await quickmusic.handle(said, busy > 0)
+    r = None if skills.slash(said)[0] else await quickmusic.handle(said, busy > 0)  # 「/music …」是手動叫 skill
     role = "voice" if voice else "user"
     if r:
         log_turn(OWNER_KEY, role, said)
@@ -962,13 +966,23 @@ async def api_command(req: Request):
         m = brain_router.mode()
         now = ("自動分流（簡短問答用 Haiku，其餘用 " + brain_router.label(brain_router.default_model()) + "）") if m == "auto" \
             else brain_router.label(brain_router.MODELS[m])
-        bus.publish("notice", text=f"大腦模型：{now}\n切換：/model auto｜haiku｜sonnet｜opus")
+        bus.publish("notice", text=f"大腦模型：{now}\n切換：/model {'｜'.join(brain_router.MODES)}")
         bus.publish("model", model=brain_router.default_model(), mode=m)  # 介面右上角的模型標籤跟著更新
         return {"accepted": True}
 
     if text == "/reset":  # 跟 Telegram 的 /reset 一樣：清掉短期上下文，長期記憶保留
         brain.reset(OWNER_KEY)
         bus.publish("notice", text="已清除這段對話的上下文（長期記憶還在）。")
+        return {"accepted": True}
+
+    from . import gem, skills
+
+    plain = text.removeprefix(gem.MARK)
+    if plain in ("/", "/skills"):
+        bus.publish("notice", text=skills.menu())
+        return {"accepted": True}
+    if re.match(r"/[\u3400-\u9fff][^\s/]*", plain) and not skills.slash(plain)[0]:  # 中文的斜線指令對不到：不要花 token 去問大腦
+        bus.publish("notice", text=f"沒有「{plain.split()[0]}」這個 skill（或對到好幾個）。打 /skills 看全部。")
         return {"accepted": True}
 
     voice = bool(body.get("voice"))
@@ -987,6 +1001,15 @@ async def api_command(req: Request):
     _bg.add(t)
     t.add_done_callback(_bg.discard)
     return {"accepted": True}
+
+
+@router.get("/api/skills")
+async def api_skills(req: Request):
+    """輸入框「/」選單用：每個 skill 的指令、名稱、說明。"""
+    _guard(req)
+    from . import skills
+
+    return {"items": [{k: s[k] for k in ("cmd", "name", "description")} for s in skills.listing()]}
 
 
 @router.post("/api/cancel")
@@ -1192,6 +1215,24 @@ async def api_shown_file(req: Request, fid: str, dl: int = 0):
         # sandbox：檔案在新分頁打開時不能跑程式；PDF 例外（Chrome 的 PDF 檢視器在 sandbox 下會被擋）
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400",
                  **({} if inline and m.get("kind") == "pdf" else {"Content-Security-Policy": "sandbox"})})
+
+
+@router.get("/api/shown/{fid}/view")
+async def api_shown_view(req: Request, fid: str):
+    """Word／PowerPoint／Excel／文字檔的預覽（轉成 HTML）。內容是外部檔案：sandbox＋不准載入任何東西。"""
+    _guard(req)
+    from . import docview, showfile
+
+    got = showfile.get(fid)
+    if not got or not docview.can(got[0]["name"]):
+        raise HTTPException(status_code=404)
+    try:
+        page = await asyncio.to_thread(docview.render, got[1])
+    except ValueError as e:
+        page = docview.error_page(str(e))
+    return Response(page, media_type="text/html; charset=utf-8", headers={
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"})
 
 
 def _dl_sig(fid: str, exp: int) -> str:

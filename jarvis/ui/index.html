@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS OPS</title>
+<link rel="icon" type="image/png" href="/m/icon.png">
 <script>/* 手機打開電腦版 → 自動換手機版（網址加 ?desktop 可以強制看電腦版） */
 if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.test(location.search)) location.replace("m" + location.search);
 </script>
@@ -70,14 +71,14 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #hubs .nm small { margin-left: 7px; color: var(--muted); font: 500 9.5px var(--scifi); letter-spacing: .06em; }
   #inspector .kind { color: var(--muted); font: 500 10px var(--scifi); letter-spacing: .08em; margin: 2px 0 6px; }
   /* 右上：篩選 */
-  #filter { bottom: 16px; left: 14px; width: 260px; max-height: 21vh; overflow: auto; padding: 4px 14px 10px; }
+  #filter { bottom: 56px; left: 14px; width: 260px; max-height: 21vh; overflow: auto; padding: 4px 14px 10px; }
   #filter .row { display: flex; align-items: center; gap: 9px; padding: 3px 0; cursor: pointer; user-select: none; }
   #filter .row.off { opacity: .32; }
   #filter .n { margin-left: auto; color: var(--muted); font: 500 10px var(--scifi); }
 
   /* 右側：HUD */
   #hud { position: fixed; right: calc(var(--colR) + (var(--colW) - var(--hudW)) / 2); top: 31vh; width: var(--hudW); text-align: center; pointer-events: none; }
-  #hud #hudBtn { width: var(--hudW); height: var(--hudW); overflow: visible; pointer-events: auto; cursor: pointer; background: transparent; outline: none; -webkit-tap-highlight-color: transparent; user-select: none; transition: transform .2s, filter .2s; }
+  #hud #hudBtn { width: var(--hudW); height: var(--hudW); overflow: visible; pointer-events: auto; cursor: pointer; background: transparent; outline: none; -webkit-tap-highlight-color: transparent; user-select: none; touch-action: none; -webkit-touch-callout: none; transition: transform .2s, filter .2s; }
   #hud #hudBtn { filter: brightness(1.22) drop-shadow(0 0 4px color-mix(in srgb, var(--hud) 85%, transparent)) drop-shadow(0 0 15px color-mix(in srgb, var(--hud) 58%, transparent)); }   /* 平常就發光 */
   #hud #hudBtn:hover, #hud.menu #hudBtn { filter: brightness(1.22) drop-shadow(0 0 5px color-mix(in srgb, var(--hud) 92%, transparent)) drop-shadow(0 0 19px color-mix(in srgb, var(--hud) 66%, transparent)); }
   #hud #hudBtn:active { transform: scale(.96); }
@@ -185,6 +186,21 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #cmd textarea { resize: none; max-height: 32vh; overflow-y: auto; line-height: 1.45; align-self: center; }
   #cmd input, #cmd textarea { flex: 1; background: transparent; border: none; outline: none; color: var(--text); font: 17px var(--sans); padding: 12px 12px; }
   #cmd button { background: rgba(var(--ac), .12); color: var(--cyan); border: 1px solid rgba(var(--ac), .35); border-radius: 7px; padding: 0 18px; font: 600 13px var(--mono); cursor: pointer; }
+  #slash { position: fixed; z-index: 1200; max-height: 46vh; overflow-y: auto; background: rgba(6, 12, 20, .97); border: 1px solid rgba(var(--ac), .45); border-radius: 10px; box-shadow: 0 0 30px rgba(var(--ac), .2); padding: 5px; }
+  #slash[hidden] { display: none; }
+  #slash .it { display: flex; gap: 12px; align-items: baseline; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: 13px/1.4 var(--sans); color: var(--muted); }
+  #slash .it b { flex: 0 0 auto; min-width: 92px; color: var(--cyan); font: 600 13px var(--mono); }
+  #slash .it i { flex: 0 0 auto; font-style: normal; color: var(--text); }
+  #slash .it span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #slash .it.on, #slash .it:hover { background: rgba(var(--ac), .16); }
+  /* 全螢幕：左下角；桌面程式在同一個角落有自己的 ⚙，就排在它右邊 */
+  #fsBtn { position: fixed; left: 14px; bottom: 14px; z-index: 41; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: rgba(10,14,24,.85); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+  body:has(#__jd) #fsBtn { left: 56px; }
+  #fsBtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #fsBtn .out, #fsBtn.on .in { display: none; } #fsBtn.on .out { display: inline; }
+  #fsBtn:hover, #fsBtn.on { border-color: rgba(var(--ac), .6); color: rgb(var(--ac)); }
+  #gestBtn { white-space: nowrap; } #gestBtn svg { width: 19px; height: 19px; vertical-align: -5px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  #gestBtn:not(.off) svg { margin-right: 4px; filter: drop-shadow(0 0 3px rgba(var(--ac), .7)); }
   #cmd button.tts.off { color: var(--muted); border-color: var(--line); background: transparent; }
   #approvals { position: fixed; left: calc((100vw - var(--feedW)) / 2 + 130px); bottom: 100px; transform: translateX(-50%); width: min(520px, 90vw); display: flex; flex-direction: column; gap: 8px; }
   .appr { background: rgba(30, 12, 26, .92); border: 1px solid rgba(255, 122, 198, .5); border-radius: 10px; padding: 12px 14px; box-shadow: 0 0 30px rgba(255, 122, 198, .15); animation: fadein .3s ease; }
@@ -235,8 +251,9 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   /* 正在播放：轉動的 CD（封面）＋歌名／歌手／專輯 */
   #nowp { top: 14px; left: 288px; width: 260px; height: 152px; padding: 11px 14px 11px 11px; display: flex; align-items: center; gap: 14px; cursor: pointer; overflow: hidden; z-index: 5; }
   #nowp[hidden] { display: none; }
-  #nowp .cdcol { height: 100%; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; }
-  #nowp .ctl { display: flex; gap: 5px; flex: none; cursor: default; }
+  #nowp .cdcol { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #nowp .ctl { display: flex; flex-direction: column; gap: 7px; flex: none; cursor: default; }   /* CD 右邊直排 */
+  #nowp.short .ctl { gap: 3px; } #nowp.short .ctl button { height: 16px; } #nowp.short .ctl button svg { width: 11px; height: 11px; }
   /* 控制鈕：切角的 HUD 按鍵，線條圖示，青色發光 */
   #nowp .ctl button { width: 34px; height: 24px; padding: 0; border: none; background: rgba(var(--ac), .32); color: var(--cyan); cursor: pointer; position: relative;
     clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); transition: background .15s, filter .15s; }
@@ -251,14 +268,14 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #nowp .ctl button.on { background: var(--cyan); color: var(--onac); filter: drop-shadow(0 0 8px rgba(var(--ac), .8)); }
   #nowp .ctl button.on::before { background: var(--cyan); }
   #nowp .ctl button.on svg { filter: none; }
-  /* 直的版面（天氣和篩選中間那一格比較高）：CD 在上、按鈕、歌名在下 */
-  #nowp.tall { flex-direction: column; justify-content: center; gap: 8px; padding: 10px 12px; }
-  #nowp.tall .cdcol { height: auto; flex-direction: row; align-items: center; gap: 12px; }
-  #nowp.tall .cd { height: var(--cd, 96px); }
-  #nowp.tall .ctl { flex-direction: column; gap: 6px; }
-  #nowp.tall .meta { flex: none; width: 100%; text-align: center; }
-  #nowp.tall .vol { margin-top: 6px; }
-  #nowp .cd { position: relative; height: calc(100% - 28px); aspect-ratio: 1; flex: none; border-radius: 50%; background: #10151f center / cover no-repeat;
+  /* CD 右邊是按鈕，最右側是直的音量拉桿；框比較高時歌名放在 CD 下面。CD 大小 --cd 由 fitCd() 算（版面編輯可以調） */
+  #nowp.tall { display: grid; grid-template: "cd vol" auto "meta vol" auto / minmax(0, 1fr) auto; align-content: center; column-gap: 10px; row-gap: 8px; padding: 10px 12px; }
+  #nowp.tall[hidden] { display: none; }
+  body.layedit #nowp[hidden] { display: flex; } body.layedit #nowp.tall[hidden] { display: grid; }   /* 編輯版面時沒放音樂也看得到 */
+  #nowp.tall .cdcol { grid-area: cd; }
+  #nowp.tall .meta { grid-area: meta; text-align: center; }
+  #nowp.tall .vol { grid-area: vol; height: auto; }
+  #nowp .cd { position: relative; height: var(--cd, 90px); aspect-ratio: 1; flex: none; border-radius: 50%; background: #10151f center / cover no-repeat;
     box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 0 16px rgba(30,215,96,.28); animation: cdspin 5s linear infinite; animation-play-state: paused; }
   #nowp.playing .cd { animation-play-state: running; }
   #nowp .cd { touch-action: none; cursor: grab; }
@@ -273,9 +290,10 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #nowp .t { font: 700 15px/1.35 var(--sans, system-ui); color: #eaf6ff; }
   #nowp .a { font: 12.5px/1.45 var(--sans, system-ui); color: #1ed760; }
   #nowp .al { font: 12px/1.45 var(--sans, system-ui); color: #8fa3b5; }
-  #nowp .vol { display: flex; align-items: center; gap: 6px; margin-top: 5px; cursor: default; font: 11px var(--mono); color: #8fa3b5; }
-  #nowp .vol input { flex: 1; min-width: 0; height: 14px; accent-color: #1ed760; cursor: pointer; margin: 0; }
-  #nowp .vol #nowpVolNum { width: 22px; text-align: right; }
+  #nowp .vol { flex: none; align-self: stretch; width: 24px; display: flex; flex-direction: column; align-items: center; gap: 5px; cursor: default; font: 11px/1 var(--mono); color: #8fa3b5; }
+  #nowp .vol input { flex: 1; min-height: 0; width: 16px; writing-mode: vertical-lr; direction: rtl; accent-color: #1ed760; cursor: pointer; margin: 0; touch-action: none; }   /* 上面大聲、下面小聲 */
+  #nowp.short .meta .t { -webkit-line-clamp: 1; }
+  #nowp.short .vol span { display: none; } #nowp.short { padding-top: 4px; padding-bottom: 4px; }
   #nowp.ducked .vol { color: var(--amber); }
   @keyframes cdspin { to { transform: rotate(360deg); } }
   @media (max-width: 700px) { #nowp { left: 14px; top: auto; bottom: 150px; width: calc(100vw - 28px); height: 96px; } }
@@ -470,6 +488,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   .layframe .nm { position: absolute; left: 8px; top: 6px; font: 600 11px var(--mono); color: var(--amber); background: rgba(4,6,12,.85); padding: 2px 7px; border-radius: 5px; pointer-events: none; }
   .layframe .rs { position: absolute; right: -7px; bottom: -7px; width: 16px; height: 16px; border-radius: 4px; background: var(--amber); cursor: nwse-resize; box-shadow: 0 0 8px rgba(255, 223, 77,.7); }
   .layframe.chipsf { z-index: 31; }
+  .layframe.cdf { z-index: 32; border-radius: 50%; } .layframe.cdf .nm { left: 50%; top: 50%; transform: translate(-50%, -50%); }
   /* 隨時拖曳／調整大小（不用進版面模式）：拖標題列移動，拉右下角改大小 */
   .fgrip { position: fixed; z-index: 1001; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none; opacity: .28; transition: opacity .15s;
     background: linear-gradient(135deg, transparent 0 50%, rgba(var(--ac), .9) 50% 58%, transparent 58% 70%, rgba(var(--ac), .9) 70% 78%, transparent 78%); }
@@ -492,9 +511,11 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #filebox .fhd button { cursor: pointer; background: none; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 6px; cursor: pointer; padding: 3px 9px; font: 12px var(--mono); }
   #filebox .fbd { overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
   #filebox .fitem { display: flex; flex-direction: column; gap: 6px; }
-  #filebox .fitem img, #filebox .fitem video { max-width: 100%; max-height: 56vh; border-radius: 8px; background: #000; align-self: center; }
+  #filebox .fitem img, #filebox .fitem video { max-width: 100%; max-height: var(--fh, 56vh); border-radius: 8px; background: #000; align-self: center; }
   #filebox .fitem audio { width: 100%; }
-  #filebox .fitem iframe { width: 100%; height: 42vh; border: 0; border-radius: 8px; background: #fff; }
+  #filebox .fbd { flex: 1; min-height: 0; }
+  body.dragging iframe { pointer-events: none; }   /* 拖曳中：滑鼠經過 PDF 時不要被它吃掉，不然拉到一半會卡住 */
+  #filebox .fitem iframe { width: 100%; height: var(--fh, 56vh); border: 0; border-radius: 8px; background: #fff; }
   #filebox .fmeta { display: flex; align-items: center; gap: 8px; font: 12.5px/1.3 var(--mono); color: #d7e6ee; }
   #filebox .fmeta .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #filebox .fmeta .sz { color: #7f95a3; }
@@ -567,7 +588,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
     <g class="spin slow"><path class="mark" d="M95 1.5l3.4 5.6h-6.8zM188.5 95l-5.6 3.4v-6.8zM95 188.5l-3.4-5.6h6.8zM1.5 95l5.6-3.4v6.8z"/></g>
     <g id="hudWaves"></g>
     <text x="95" y="94" text-anchor="middle" class="core">J.A.R.V.I.S.</text>
-    <text x="95" y="109" text-anchor="middle" class="hint" id="hudHint">TAP TO TALK</text>
+    <text x="95" y="109" text-anchor="middle" class="hint" id="hudHint">HOLD TO TALK</text>
   </svg>
   <svg id="hudUse" viewBox="-130 -130 260 260" aria-label="Claude 額度">
     <g transform="rotate(-90)">
@@ -583,11 +604,12 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <div id="chips"><span class="chip" id="model" title="大腦模型（點一下切換）">—</span><span class="chip host" id="hostChip">—</span><span class="chip google" id="googleChip" title="Google 行事曆／Gmail 授權">G 授權</span><span class="chip wake off" id="wakeChip">👂 OFF</span><span class="chip" id="gemChip" title="Gemini 模型（點一下切換，不用重啟）">GEM</span><span class="chip" id="asrChip" title="語音辨識模型（點一下切換，不用重啟）">ASR</span><span class="chip" id="vpChip" title="語音設定：Silero VAD（分辨人聲和噪音）、聲紋過濾（只聽主人的聲音）">🎙 語音</span><span class="chip music" id="musicChip" hidden title="Spotify">♫</span></div>
 </div>
 
+<button type="button" id="fsBtn" title="全螢幕（F11）"><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
 <div id="nowp" class="panel" hidden title="點一下播放／暫停">
   <div class="cdcol"><div class="cd" id="nowpCd"></div>
     <div class="ctl" id="nowpCtl"><button id="nowpPrev" title="上一首"><svg viewBox="0 0 16 16"><path d="M3.2 3v10"/><path d="M13 3.4 6.4 8l6.6 4.6z"/></svg></button><button id="nowpRep" title="單曲循環"><svg viewBox="0 0 16 16"><path d="M3 7.2V6.4a2.4 2.4 0 0 1 2.4-2.4h7.2"/><path d="m10.8 2.2 1.9 1.8-1.9 1.8"/><path d="M13 8.8v.8a2.4 2.4 0 0 1-2.4 2.4H3.4"/><path d="m5.2 13.8-1.9-1.8 1.9-1.8"/><text id="nowpRep1" x="8" y="10.6" text-anchor="middle">1</text></svg></button><button id="nowpNext" title="下一首"><svg viewBox="0 0 16 16"><path d="M12.8 3v10"/><path d="M3 3.4 9.6 8 3 12.6z"/></svg></button></div></div>
-  <div class="meta"><div class="t" id="nowpT"></div><div class="a" id="nowpA"></div><div class="al" id="nowpAl"></div>
-    <label class="vol" id="nowpVolBox" title="音樂音量（JARVIS 說話時會自動調小）"><span id="nowpVolIcon">🔉</span><input type="range" id="nowpVol" min="0" max="100" step="1" value="50"><span id="nowpVolNum">50</span></label></div>
+  <div class="meta"><div class="t" id="nowpT"></div><div class="a" id="nowpA"></div><div class="al" id="nowpAl"></div></div>
+  <label class="vol" id="nowpVolBox" title="音樂音量（JARVIS 說話時會自動調小）"><span id="nowpVolNum">50</span><input type="range" id="nowpVol" min="0" max="100" step="1" value="50"><span id="nowpVolIcon">🔉</span></label>
 </div>
 <div id="feed" class="panel"><div class="label">Activity</div><div id="feedList"></div></div>
 <div id="approvals"></div>
@@ -596,10 +618,10 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <div id="attList" hidden></div>
   <button type="button" id="attBtn" title="附加檔案：圖片、PDF、Word／PowerPoint／Excel、文字檔（也可以直接拖進來或貼上）">＋</button>
   <input type="file" id="attFile" multiple hidden>
-  <textarea id="cmdInput" rows="1" placeholder="對 Jarvis 下指令…（Enter 送出、Ctrl+Enter 換行、/ 加 Tab 補全指令）"></textarea>
+  <textarea id="cmdInput" rows="1" placeholder="對 Jarvis 下指令…（Enter 送出、Ctrl+Enter 換行、/ 選技能和指令）"></textarea>
   <button type="button" id="whoBtn" class="tts" title="一鍵切換：現在跟誰講（Jarvis／Rebekah）。也可以按住 Alt+J／Alt+K 講話，放開送出" style="width:auto;padding:0 12px;font:700 12px var(--scifi);letter-spacing:.08em">JARVIS</button>
   <button type="button" id="ttsBtn" class="tts" title="自動朗讀 Jarvis 的回覆">🔊</button>
-  <button type="button" id="gestBtn" class="tts off" title="手勢控制（點一下切換：關 → 介面 → 桌面）。左手移動游標；右手：捏食指＝左鍵、捏中指＝右鍵、握拳＝拖曳、伸兩指上下＝捲動、往右揮＝上一頁、往左揮＝下一頁；兩手捏住拉開／靠近＝縮放">✋</button>
+  <button type="button" id="gestBtn" class="tts off" title="手勢控制（點一下切換：關 → 介面 → 桌面）。左手移動游標；右手：捏食指＝左鍵、捏中指＝右鍵、握拳＝拖曳、伸兩指上下＝捲動、往右揮＝上一頁、往左揮＝下一頁；兩手捏住拉開／靠近＝縮放"><svg viewBox="0 0 24 24"><path d="M7 12.6V6.4a1.4 1.4 0 0 1 2.8 0V11M9.8 11V4.6a1.4 1.4 0 0 1 2.8 0V11M12.6 11V5.4a1.4 1.4 0 0 1 2.8 0v6.1M15.4 11.5V7.6a1.4 1.4 0 0 1 2.8 0v6.9c0 4-2.4 6.7-6 6.7-2.7 0-4.3-1.2-5.7-3.5l-2.7-4.3a1.4 1.4 0 0 1 2.3-1.5L7 13.2"/></svg></button>
   <button type="submit">SEND</button>
 </form>
 <div id="gauth" class="callcard" hidden>
@@ -681,9 +703,9 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 })();
 </script>
 <script src="/ui/vendor/force-graph.min.js"></script>
-<script src="/ui/vendor/gesture.js?v=11"></script>
+<script src="/ui/vendor/gesture.js?v=13"></script>
 <script src="/ui/vendor/song.js?v=1"></script>
-<script src="/ui/vendor/entity.js?v=12"></script>
+<script src="/ui/vendor/entity.js?v=14"></script>
 <script src="/ui/vendor/sesslist.js?v=2"></script>
 <script src="/ui/vendor/eventemitter3.umd.min.js"></script>
 <script>window.eventemitter3 = window.EventEmitter3;</script>
@@ -989,24 +1011,15 @@ const SPHERE = (() => {
   }
   function project() {
     const [a, b, c] = M;
-    // 粒子本體開著：整個網路在呼吸 —— 每條連線各自伸縮（節點跟著上一層移動），從核心一層一層往外傳
-    const L = window.ENTITY && ENTITY.on && ENTITY.linkAt, stamp = ++bStamp;
-    const bp = (n) => {
-      if (n._bs === stamp) return n._bpos;
-      n._bs = stamp; n._bpos = n._p;   // 先佔位，萬一有環也不會無限遞迴
-      if (n._bh === undefined) n._bh = (hash(n.id) % 1000) / 1000;
-      const p = n._p, par = n._par ? nodeById(n._par) : null;
-      if (par && par._p) {
-        const q = bp(par); n._dep = (par._dep || 0) + 1;
-        const f = L(n._dep, n._bh);
-        n._bpos = [q[0] + (p[0] - par._p[0]) * f, q[1] + (p[1] - par._p[1]) * f, q[2] + (p[2] - par._p[2]) * f];
-      } else if (n.id !== "jarvis") { const f = L(4, n._bh); n._bpos = [p[0] * f, p[1] * f, p[2] * f]; }
-      else n._dep = 0;
-      return n._bpos;
-    };
+    // 粒子本體開著：網路跟著粒子那一團的外型動 —— 哪個方向鼓出來，那邊的節點就往外，凹進去就往裡（不是整個一起脹縮）。
+    // Jarvis 講話時，粒子和節點一起隨他的聲音起伏（entity.js 的 E.shapeAt，跟粒子 shader 同一條公式）
+    const S = window.ENTITY && ENTITY.on && ENTITY.shapeAt;
     for (const n of data.nodes) {
       let p = n._p; if (!p) continue;
-      if (L) p = bp(n);
+      if (S && n.id !== "jarvis") {
+        const r = Math.hypot(p[0], p[1], p[2]);
+        if (r > 1e-6) { if (n._bh === undefined) n._bh = (hash(n.id) % 1000) / 1000; const f = S(p[0] / r, p[1] / r, p[2] / r, n._bh); p = [p[0] * f, p[1] * f, p[2] * f]; }
+      }
       const x1 = a[0] * p[0] + a[1] * p[1] + a[2] * p[2], y2 = b[0] * p[0] + b[1] * p[1] + b[2] * p[2], z2 = c[0] * p[0] + c[1] * p[1] + c[2] * p[2], k = F / (F + z2);
       n.x = n.fx = x1 * k; n.y = n.fy = y2 * k; n.vx = n.vy = 0; n._s = k; n._z = z2;
     }
@@ -1663,6 +1676,12 @@ async function envOf(blob) {
     return env;
   } catch { return null; }
 }
+function voiceLevel() {   // 這一瞬間的音量（約 60ms）：粒子和網路跟著每個音節起伏
+  const a = curAudio; if (!a || !a._env || a.paused) return 0;
+  const i = Math.floor(a.currentTime / 0.02); let s = 0;
+  for (let k = i - 1; k <= i + 1; k++) s += a._env[Math.max(0, Math.min(a._env.length - 1, k))] || 0;
+  return s / 3;
+}
 function playLevel() {
   const a = curAudio; if (!a || !a._env) return 0;
   const t = a.currentTime, i0 = Math.max(0, Math.floor((t - 0.3) / 0.02)), i1 = Math.min(a._env.length - 1, Math.ceil((t + 0.02) / 0.02));
@@ -1815,8 +1834,9 @@ async function finishEnroll() {
   renderVp();
 }
 
-async function startMic() {
-  if (conv.on) return true;
+let micP = null;   // 正在開麥克風：連按兩下也只開一次
+function startMic() { return conv.on ? Promise.resolve(true) : (micP = micP || openMic().finally(() => { micP = null; })); }
+async function openMic() {
   if (!localVoice) { feedNote("error", "本地語音模型還沒準備好（server 上的 models/）"); return false; }
   try {
     conv.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
@@ -1969,7 +1989,7 @@ async function startConversation() {
   stopSpeaking();
   if (!(await startMic())) return;
   conv.awake = true; setPhase("listening"); syncDuck();
-  if (!wakeMode) feedNote("notice", "語音對話開始：直接說話，說「掰掰」或再點一次圓環結束");
+  if (!wakeMode) feedNote("notice", "語音對話開始：直接說話，說「掰掰」或點一下圓環結束");
 }
 
 // 結束對話：喚醒模式回到待命（麥克風留著等「Jarvis」），否則關掉麥克風
@@ -2152,7 +2172,7 @@ async function onUtterance(chunks, wasStandby = false, wasBarge = false, known =
 
 // ---------- 按住說話：Alt+J 跟 Jarvis、Alt+K 跟 Rebekah；放開才辨識。他們正在講的話，一按就停 ----------
 const PTT_KEYS = { KeyJ: "jarvis", KeyK: "rebekah" }, PTT_TAP_MS = 300, PTT_TAIL_MS = 180;  // 短按只是叫停；放開後多收 0.18 秒，句尾才不會被切
-async function pttStart(who) {
+async function pttStart(who, ring = false) {   // ring：按住圓環，講完這句一定停止收音
   if (ptt.on) { if (ptt.tail && who === ptt.who) { clearTimeout(ptt.tail); ptt.tail = 0; } return; }
   if (DEMO || enroll.on || wrec.on || active) return;   // 錄聲紋、錄音或通話中
   const id = ++ptt.id;
@@ -2162,7 +2182,7 @@ async function pttStart(who) {
   const ok = await startMic();
   if (id !== ptt.id || !ptt.on) { if (ok && !conv.awake && !ptt.on) pttRest(); return; }   // 麥克風還沒開好就放開了
   if (!ok) { ptt.on = false; renderHud(); return; }
-  if (!conv.awake) { conv.awake = true; ptt.solo = true; }
+  if (!conv.awake || ring) { conv.awake = true; ptt.solo = true; }
   ptt.ready = true; setPhase("ptt"); syncDuck();
 }
 function pttRest() {   // 這輪結束：原本在對話就繼續聽，不然回到待命或關麥克風
@@ -2173,6 +2193,7 @@ function pttRest() {   // 這輪結束：原本在對話就繼續聽，不然回
 function pttCancel() { if (!ptt.on) return; clearTimeout(ptt.tail); ptt.on = false; ptt.tail = 0; ptt.chunks = []; if (ptt.ready) pttRest(); else renderHud(); }
 function pttRelease() {
   if (!ptt.on || ptt.tail) return;
+  if (!ptt.ready && performance.now() - ptt.t0 > 600) feedNote("notice", "🎙 麥克風剛剛才在啟動，沒收到聲音，請再按住說一次");
   if (!ptt.ready || performance.now() - ptt.t0 < PTT_TAP_MS) { pttCancel(); return; }
   ptt.tail = setTimeout(pttFinish, PTT_TAIL_MS);
 }
@@ -2225,11 +2246,22 @@ setInterval(() => {
   if (conv.phase === "listening" || (conv.phase === "thinking" && !busy && Date.now() - Math.max(lastSendAt, phaseAt) > 60000)) pttRest();
 }, 1000);
 
-function talkToJarvis() {
-  // 它正在講：點圓環（或按 Esc）＝叫它停下來聽，不是結束對話
-  if (conv.awake && (speakingNow || held)) { stopSpeaking(); setPhase("listening"); return; }
-  conv.awake ? endConversation() : startConversation();
+// ---- 全螢幕（左下角按鈕、F11）：桌面程式切整個視窗；一般瀏覽器用網頁全螢幕 ----
+const deskFs = () => window.pywebview?.api?.fullscreen;
+function fsShow(on) { const b = $("fsBtn"); b.classList.toggle("on", !!on); b.title = on ? "離開全螢幕（F11）" : "全螢幕（F11）"; }
+async function fsToggle() {
+  try {
+    if (deskFs()) { fsShow(await deskFs()(true)); return; }
+    if (window.pywebview) { feedNote("notice", "全螢幕要新版的桌面程式：請把 JARVIS 視窗關掉再重開一次。"); return; }
+    if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+  } catch { feedNote("notice", "這個瀏覽器不讓網頁切全螢幕，請按 F11。"); }
 }
+$("fsBtn").addEventListener("click", (e) => { e.currentTarget.blur(); fsToggle(); });
+document.addEventListener("fullscreenchange", () => { if (!deskFs()) fsShow(document.fullscreenElement); });
+document.addEventListener("keydown", (e) => { if (e.key === "F11" && !e.repeat) { e.preventDefault(); fsToggle(); } }, true);
+const fsAsk = () => { if (deskFs()) deskFs()(false).then(fsShow, () => {}); };   // 重新整理後：問桌面程式現在是不是全螢幕
+addEventListener("pywebviewready", fsAsk); fsAsk();
+
 // Esc：叫它閉嘴，並收回剛送出、還沒處理完的訊息（打錯、語音聽錯、不小心送出）
 async function cancelTurn() {
   try {
@@ -2253,7 +2285,7 @@ function renderWake() {
   const c = $("wakeChip");
   c.classList.toggle("off", !wakeMode);
   c.textContent = wakeMode ? "👂 JARVIS" : "👂 OFF";
-  c.title = wakeMode ? "喚醒模式開著：說「Jarvis」就會開始對話，講完自動回到待命（點一下關閉）" : "喚醒模式關著：要點圓環才會開始對話（點一下開啟）";
+  c.title = wakeMode ? "喚醒模式開著：說「Jarvis」就會開始對話，講完自動回到待命（點一下關閉）" : "喚醒模式關著：要按住圓環才會聽你說話（點一下開啟）";
 }
 async function setWake(on) {
   wakeMode = on; localStorage.setItem("jarvis_wake", on ? "on" : "off"); renderWake();
@@ -2518,7 +2550,7 @@ const short = (m) => (m || "").replace(/^claude-/, "").toUpperCase();
 function renderModel() {
   $("model").textContent = brainMode === "auto" ? "AUTO · " + short(brainLast || brainDefault) : (brainModes[brainMode] || brainMode.toUpperCase());
 }
-const MODEL_HINT = { auto: "簡短問答用 Haiku，其餘用 Sonnet", haiku: "最快、最省額度", sonnet: "平常用的", opus: "最強、最耗額度" };
+const MODEL_HINT = { auto: "簡短問答用 Haiku，其餘用 Sonnet", haiku: "最快、最省額度", sonnet: "平常用的", opus: "最強、最耗額度", qwen: "LiteLLM 閘道的模型，不用 Claude 額度" };
 function closeModelMenu() { const m = $("modelMenu"); if (m) m.remove(); }
 $("model").addEventListener("click", (e) => {
   e.stopPropagation();
@@ -2727,17 +2759,20 @@ addEventListener("focus", () => uiActive(true));
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") uiActive(true); });
 uiActive(true);
 function fmtSize(n) { return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : n >= 1024 ? Math.round(n / 1024) + " KB" : n + " B"; }
+const DOC_VIEW = /\.(docx|docm|pptx|pptm|xlsx|xlsm|txt|md|csv|tsv|json|log|py|js|ts|c|cpp|h|java|sh|ya?ml|toml|ini|tex|bib|srt|xml|sql|r|m)$/i;   // 伺服器轉成網頁來看（docview.py）
 function fileItem(f) {
   const url = "/api/shown/" + encodeURIComponent(f.id);
   const box = el("div", "fitem");
   if (f.kind === "image") { const im = document.createElement("img"); im.src = url; im.alt = f.name; im.loading = "lazy"; box.append(im); }
   else if (f.kind === "video") { const v = document.createElement("video"); v.src = url; v.controls = true; v.preload = "metadata"; v.playsInline = true; box.append(v); }
   else if (f.kind === "audio") { const a = document.createElement("audio"); a.src = url; a.controls = true; a.preload = "metadata"; box.append(a); }
+  else if (DOC_VIEW.test(f.name || "")) { const fr = document.createElement("iframe"); fr.src = url + "/view"; fr.title = f.name; fr.setAttribute("sandbox", ""); box.append(fr); }
   else if (f.kind === "pdf") { const fr = document.createElement("iframe"); fr.src = url; fr.title = f.name; box.append(fr); }
   const meta = el("div", "fmeta");
   meta.append(el("span", null, { image: "🖼", video: "🎬", audio: "🎵", pdf: "📄" }[f.kind] || "📎"), el("span", "nm", f.name), el("span", "sz", fmtSize(f.size || 0)));
   meta.lastChild.previousSibling.title = (f.host ? f.host + ":" : "") + (f.path || f.name);
-  if (f.kind !== "file") { const o = el("a", "open", "開新分頁"); o.href = url; o.target = "_blank"; o.rel = "noopener"; meta.append(o); }
+  const doc = DOC_VIEW.test(f.name || "");
+  if (f.kind !== "file" || doc) { const o = el("a", "open", "開新分頁"); o.href = url + (doc ? "/view" : ""); o.target = "_blank"; o.rel = "noopener"; meta.append(o); }
   const dl = el("a", null, "⬇ 下載"); dl.href = url + "?dl=1"; dl.download = f.name; meta.append(dl);
   // 桌面 app 的內嵌視窗會擋下載：改拿一個短效下載網址，用系統瀏覽器打開下載
   if (window.pywebview) dl.onclick = async (e) => {
@@ -2755,13 +2790,21 @@ function openFileBox(files, note) {
   for (const f of files) list.append(fileItem(f));
   $("fileNote").textContent = note || files[0].note || (files.length > 1 ? files.length + " 個檔案" : files[0].name);
   $("filebox").hidden = false;
-  placeFileBox();
+  placeFileBox(); fitFileBox();
 }
 function closeFileBox() { $("fileList").querySelectorAll("video,audio").forEach((m) => m.pause()); $("filebox").hidden = true; }
 $("fileClose").addEventListener("click", closeFileBox);
 $("fileAll").addEventListener("click", async () => {
   try { const j = await (await fetch("/api/shown")).json(); if (j.files && j.files.length) openFileBox(j.files.slice(0, 12), "最近傳來的檔案"); } catch {}
 });
+// 主人把框拉大：PDF／文件／圖片跟著長高，填滿整個框（一次好幾個檔案時，一個佔一整頁，往下捲看下一個）
+function fitFileBox() {
+  const b = $("filebox"), L = $("fileList");
+  if (b.hidden || !b.style.height) { b.style.removeProperty("--fh"); return; }
+  const m = L.querySelector(".fmeta");
+  b.style.setProperty("--fh", Math.max(120, L.clientHeight - 20 - 6 - (m ? m.offsetHeight : 28)) + "px");
+}
+new ResizeObserver(fitFileBox).observe($("filebox"));
 let fileToastTimer = 0;
 // 預設在畫面正中間；拖標題列移動、拉右下角改大小（版面系統統一處理，會記住）
 function placeFileBox() {
@@ -2803,18 +2846,37 @@ function handle(ev, fresh = true) {
   addFeed(ev, fresh);
 }
 
-$("hudBtn").addEventListener("click", () => {
-  if (active) return;  // 店家測試通話中
-  talkToJarvis();      // 對話中再點一次 = 結束
+// 圓環（主人 2026-12-21）：按住＝收音，放開＝辨識並停止收音。點一下＝叫他停下來，停了就不聽（回到待命）。
+let ringHeld = null;
+$("hudBtn").addEventListener("pointerdown", (e) => {
+  if (e.button || active || ptt.on) return;
+  e.preventDefault();
+  try { $("hudBtn").setPointerCapture(e.pointerId); } catch {}
+  ringHeld = { id: e.pointerId, t: performance.now(), quiet: !conv.awake && !speakingNow && !held };
+  ptt.global = false;
+  pttStart(persona === "rebekah" ? "rebekah" : "jarvis", true);
 });
+function ringUp(e) {
+  const h = ringHeld; if (!h || e.pointerId !== h.id) return;
+  ringHeld = null;
+  const tap = performance.now() - h.t < PTT_TAP_MS;
+  if (e.type === "pointercancel") pttCancel(); else pttRelease();
+  if (!tap) return;
+  speakQ.length = 0;   // 後面排隊要念的也不念了（文字都在 Activity）
+  if (conv.awake) endConversation();
+  if (h.quiet) feedNote("notice", "按住圓環說話，放開就送出");
+}
+addEventListener("pointerup", ringUp, true);   // 聽整個視窗：用手勢按住時，放開的那一下不一定還落在圓環上
+addEventListener("pointercancel", ringUp, true);
+$("hudBtn").addEventListener("contextmenu", (e) => { if (ptt.on) e.preventDefault(); });   // 觸控長按會跳選單
 function renderHud(hearing = false) {
   const live = conv.awake;
   $("hud").classList.toggle("live", live);
   $("hud").classList.toggle("standby", conv.phase === "standby");
   const you = !!conv.hearYou, aloud = speakingNow && (!!curAudio || !localVoice);   // aloud：真的出聲了（還在合成時不要寫 SPEAKING）
   $("hud").classList.toggle("speaking", aloud && !you);
-  const label = { listening: hearing ? "HEARING…" : "LISTENING", recognizing: "RECOGNIZING", thinking: "THINKING", idle: "TAP TO TALK", standby: hearing ? "HEARING…" : persona === "rebekah" ? "SAY “REBEKAH”" : "SAY “JARVIS”" };
-  $("hudHint").textContent = you ? "HEARING…" : speakingNow ? (aloud ? "SPEAKING" : "THINKING") : ptt.on ? (ptt.ready ? "RELEASE TO SEND" : "OPENING MIC…") : (label[conv.phase] || "TAP TO TALK");
+  const label = { listening: hearing ? "HEARING…" : "LISTENING", recognizing: "RECOGNIZING", thinking: "THINKING", idle: "HOLD TO TALK", standby: hearing ? "HEARING…" : persona === "rebekah" ? "SAY “REBEKAH”" : "SAY “JARVIS”" };
+  $("hudHint").textContent = you ? "HEARING…" : speakingNow ? (aloud ? "SPEAKING" : "THINKING") : ptt.on ? (ptt.ready ? "RELEASE TO SEND" : "OPENING MIC…") : (label[conv.phase] || "HOLD TO TALK");
 }
 // ---------- 說話時圓環外圈的聲波：跟著正在播的聲音大小起伏 ----------
 (() => {
@@ -3065,7 +3127,7 @@ document.getElementById("whoBtn").addEventListener("click", () => {   // 一鍵�
 function rbkSet(on) {   // Rebekah：外圈紫羅蘭、中間的名字換成她的、用她的聲音
   rbk.on = on;
   const w = $("whoBtn"); if (w) { w.textContent = on ? "REBEKAH" : "JARVIS"; w.style.color = on ? "#b18cff" : ""; w.style.borderColor = on ? "#b18cff" : ""; }
-  $("cmdInput").placeholder = (on ? "對 Rebekah 說…" : "對 Jarvis 下指令…") + "（Enter 送出、Ctrl+Enter 換行、/ 加 Tab 補全指令）";
+  $("cmdInput").placeholder = (on ? "對 Rebekah 說…" : "對 Jarvis 下指令…") + "（Enter 送出、Ctrl+Enter 換行、/ 選技能和指令）";
   $("hud").classList.toggle("rebekah", on);
   document.documentElement.classList.toggle("rbk", on); window.hudMenuPaint?.(); drawUse(); loadGemUse();   // 整個介面的橘色換成紫色
   const c = document.querySelector("#hud .core"); if (c) c.textContent = on ? "R.E.B.E.K.A.H." : "J.A.R.V.I.S.";
@@ -3084,7 +3146,7 @@ setInterval(() => { if (conv.on && conv.phase === "recognizing" && !speakBusy() 
 // ---------- 手勢控制（/ui/vendor/gesture.js）：按鈕循環 關 → 介面 → 桌面（桌面版 App 才有）；也可以用說的 ----------
 function renderGest(m, err) {
   const b = $("gestBtn"); b.classList.toggle("off", m === "off");
-  b.textContent = m === "desktop" ? "✋PC" : m === "ui" ? "✋UI" : "✋";
+  b.innerHTML = gesture.icon("open") + (m === "desktop" ? "PC" : m === "ui" ? "UI" : "");
   if (err) feedNote("error", err);
 }
 if (window.gesture) { gesture.onchange = renderGest; $("gestBtn").addEventListener("click", () => gesture.cycle()); }
@@ -3200,7 +3262,7 @@ function pushHistory(text) {
 }
 $("cmdInput").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return;  // 注音／倉頡選字中，方向鍵留給輸入法
-  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  if ((e.key !== "ArrowUp" && e.key !== "ArrowDown") || !slashBox.hidden) return;   // 「/」選單開著：上下鍵給選單
   const inp = $("cmdInput");
   if (inp.value.includes("\n")) return;  // 多行內容：方向鍵用來移動游標
   if (e.key === "ArrowUp") {
@@ -3284,9 +3346,45 @@ const SLASH_CMDS = [
   ["/app", "手機版網址和一次性登入碼"],
   ["/memory", "看長期記憶"],
   ["/cancel", "停下還沒處理完的訊息"],
-  ["/model", "看／切換大腦模型（/model auto｜haiku｜sonnet｜opus）"],
+  ["/model", "看／切換大腦模型（/model auto｜haiku｜sonnet｜opus｜qwen）"],
   ["/snake", "貪食蛇（方向鍵、Esc 關閉）"],
+  ["/skills", "列出全部 skill 和會自動啟用的說法"],
 ];
+// ---- 打「/」跳出選單：skill 在前、系統指令在後。↑↓ 選、Tab 或點一下填進去，Enter 送出；中文名稱也能找 ----
+let skillCmds = [], skillAt = 0, slashSel = 0, slashHits = [];
+async function loadSkillCmds() {
+  if (DEMO || Date.now() - skillAt < 20000) return;
+  skillAt = Date.now();
+  try { const j = await (await fetch("/api/skills")).json(); skillCmds = (j.items || []).map((x) => [x.cmd, x.description, x.name]); slashMenu(); } catch {}
+}
+const slashBox = document.createElement("div"); slashBox.id = "slash"; slashBox.hidden = true; document.body.append(slashBox);
+function slashMenu(keep) {
+  const t = $("cmdInput"), v = t.value.toLowerCase();
+  if (!/^[/／][^\s/]*$|^\/usage /.test(v) || document.activeElement !== t) { slashBox.hidden = true; slashHits = []; return; }
+  loadSkillCmds();
+  const q = v.slice(1);
+  slashHits = [...skillCmds, ...SLASH_CMDS].filter(([c, , n]) => c.toLowerCase().startsWith("/" + q) || (n && q && n.toLowerCase().includes(q)));
+  if (!keep) slashSel = 0;
+  slashSel = Math.min(slashSel, Math.max(0, slashHits.length - 1));
+  slashBox.replaceChildren(...slashHits.map(([c, d, n], i) => {
+    const row = document.createElement("div"); row.className = "it" + (i === slashSel ? " on" : ""); row.title = d;
+    const b = document.createElement("b"); b.textContent = c; row.append(b);
+    if (n) { const m = document.createElement("i"); m.textContent = n; row.append(m); }
+    const sp = document.createElement("span"); sp.textContent = d; row.append(sp);
+    row.addEventListener("pointerdown", (e) => { e.preventDefault(); slashPick(i); });
+    return row;
+  }));
+  slashBox.hidden = !slashHits.length;
+  if (slashBox.hidden) return;
+  const r = $("cmd").getBoundingClientRect(), up = r.top > innerHeight * 0.4;   // 輸入框在畫面上方時往下展開
+  Object.assign(slashBox.style, { left: r.left + "px", width: Math.min(r.width, 720) + "px", bottom: up ? innerHeight - r.top + 6 + "px" : "auto", top: up ? "auto" : r.bottom + 6 + "px" });
+  slashBox.children[slashSel].scrollIntoView({ block: "nearest" });
+}
+function slashPick(i) {
+  const h = slashHits[i]; if (!h) return;
+  const t = $("cmdInput"); t.value = h[0] + (h[2] || h[0] === "/model" ? " " : ""); t.focus(); t.selectionStart = t.selectionEnd = t.value.length;
+  slashBox.hidden = true; slashHits = []; autoGrowCmd();
+}
 function autoGrowCmd() {
   const t = $("cmdInput"); if (!t) return;
   const c = $("cmd"), was = c.classList.contains("tall");
@@ -3305,11 +3403,19 @@ function autoGrowCmd() {
     if (over > 0) c.style.setProperty("--cmdB", Math.max(8, parseFloat(c.style.getPropertyValue("--cmdB")) - over) + "px");
   }
 }
-$("cmdInput").addEventListener("input", () => { autoGrowCmd(); tabCycle = null; });
-let tabCycle = null;  // 連按 Tab：在符合的指令之間輪流
+$("cmdInput").addEventListener("input", () => { autoGrowCmd(); slashMenu(); });
+$("cmdInput").addEventListener("focus", () => slashMenu());
+$("cmdInput").addEventListener("blur", () => { slashBox.hidden = true; });
 $("cmdInput").addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229) return;  // 輸入法選字中：Enter／Tab 留給輸入法
   const t = $("cmdInput");
+  if (!slashBox.hidden && slashHits.length) {
+    const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (move) { e.preventDefault(); e.stopImmediatePropagation(); slashSel = (slashSel + move + slashHits.length) % slashHits.length; slashMenu(true); return; }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); slashBox.hidden = true; return; }
+    const whole = slashHits.some(([c, , n]) => [c.toLowerCase(), "/" + (n || "")].includes(t.value.toLowerCase()));
+    if ((e.key === "Tab" && !e.shiftKey) || (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && (!whole || slashSel))) { e.preventDefault(); e.stopImmediatePropagation(); slashPick(slashSel); return; }   // 只打一半按 Enter：先補完，不送出
+  }
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {   // Ctrl+Enter（Mac 也可以 ⌘+Enter）：換行
     e.preventDefault();
     const a = t.selectionStart, b = t.selectionEnd;
@@ -3319,27 +3425,6 @@ $("cmdInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.altKey) {   // Enter：送出（Shift+Enter 也能換行）
     e.preventDefault(); $("cmd").requestSubmit(); return;
   }
-  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-    const v = tabCycle ? tabCycle.prefix : t.value;
-    if (!v.startsWith("/") || v.includes("\n")) return;  // 不是斜線指令：Tab 照常移動焦點
-    e.preventDefault();
-    const hits = SLASH_CMDS.filter(([c]) => c.toLowerCase().startsWith(v.toLowerCase()) && c.toLowerCase() !== v.toLowerCase().trimEnd() || (tabCycle && c.toLowerCase().startsWith(v.toLowerCase())));
-    if (!hits.length) { feedNote("notice", "沒有符合的指令。可以用的：" + SLASH_CMDS.map(([c]) => c).join("、")); return; }
-    if (!tabCycle) {
-      // 先補到大家共同的開頭；只有一個就直接補完
-      let common = hits[0][0];
-      for (const [c] of hits) { let i = 0; while (i < common.length && i < c.length && common[i].toLowerCase() === c[i].toLowerCase()) i++; common = common.slice(0, i); }
-      if (hits.length === 1) { t.value = hits[0][0]; feedNote("notice", `${hits[0][0]}：${hits[0][1]}`); }
-      else if (common.length > v.length) t.value = common;
-      else { tabCycle = { prefix: v, i: 0 }; t.value = hits[0][0]; }
-      if (hits.length > 1) feedNote("notice", "符合的指令（連按 Tab 切換）：\n" + hits.map(([c, d]) => `${c}　${d}`).join("\n"));
-    } else {
-      tabCycle.i = (tabCycle.i + 1) % hits.length; t.value = hits[tabCycle.i][0];
-    }
-    t.selectionStart = t.selectionEnd = t.value.length; autoGrowCmd();
-    return;
-  }
-  if (e.key !== "Tab" && e.key !== "Shift") tabCycle = null;
 });
 
 $("cmdInput").addEventListener("paste", (e) => { const f = e.clipboardData && e.clipboardData.files; if (f && f.length) { e.preventDefault(); addFiles(f); } });
@@ -3350,13 +3435,14 @@ $("cmd").addEventListener("submit", async (e) => {
   const text = $("cmdInput").value.trim(); if ((!text && !atts.length) || sending) return;
   if (text) pushHistory(text);
   stopSpeaking();
+  slashBox.hidden = true;
   if (text && !atts.length && SYSCHECK.test(text) && text.length < 40) { $("cmdInput").value = ""; autoGrowCmd(); feedNote("message", text); runSystemCheck(false); return; }
   if (text && !atts.length && window.gesture && gesture.voice(text)) { $("cmdInput").value = ""; autoGrowCmd(); gestureCmd(text, false); return; }
   if (/^\/snake$/i.test(text) && !atts.length) { $("cmdInput").value = ""; autoGrowCmd(); SNAKE.open(); return; }
   if (DEMO) { $("cmdInput").value = ""; autoGrowCmd(); atts = []; renderAtts(); demoCommand(text || "📎"); return; }
   sending = true; lastSendAt = Date.now();
   try {
-    const r = await fetch("/api/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(atts.length ? { text, client: clientId, files: atts.map((a) => ({ name: a.name, data: a.data })) } : { text: (persona === "rebekah" && !text.startsWith("/") ? "〔Rebekah對話中〕" : "") + text, client: clientId }) });
+    const r = await fetch("/api/command", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(atts.length ? { text, client: clientId, files: atts.map((a) => ({ name: a.name, data: a.data })) } : { text: (persona === "rebekah" && (!text.startsWith("/") || skillCmds.some(([c, , n]) => [c, "/" + n].includes(text.split(/\s/)[0].toLowerCase()))) ? "〔Rebekah對話中〕" : "") + text, client: clientId }) });
     if (r.ok) { $("cmdInput").value = ""; autoGrowCmd(); atts = []; renderAtts(); }  // 沒送成功就留著，改一改可以再送
     else addFeed({ type: "error", text: await sendError(r), t: Date.now() / 1000 });
   } catch { addFeed({ type: "error", text: "送出失敗（連不上）", t: Date.now() / 1000 }); }
@@ -3431,28 +3517,42 @@ function showNow(n) {
   if (n.repeat != null && Date.now() - repSetAt > 2500) setRep(n.repeat);
   const was = box.hidden;
   box.hidden = false;
-  if (was) placeNow();
+  if (was) placeNow(); else fitCd();
 }
 // 預設位置：左邊「JARVIS OPS」面板和「Filter」面板的中間（主人用「✎ 版面」拖過就照主人的）
-function placeNow() {
+// CD 大小：主人在版面編輯調過就用那個，不然塞滿框；怎麼調都不會擠掉按鈕、歌名和音量
+let cdWant = 0;
+function cdRoom(tall = $("nowp").classList.contains("tall")) {   // 除了 CD 以外要留給別人的寬、高
+  const box = $("nowp"), cs = getComputedStyle(box), n = (v) => parseFloat(v) || 0;
+  const w = n(cs.paddingLeft) + n(cs.paddingRight) + 2 + 42 + 34, h = n(cs.paddingTop) + n(cs.paddingBottom) + 2;   // 42：右邊那排按鈕，34：音量
+  return tall ? { w, h: h + 8 + Math.max(44, box.querySelector(".meta").offsetHeight) } : { w: w + 74, h };   // 74：橫排時歌名至少要的寬度
+}
+function fitCd() {   // 兩種排法（歌名在 CD 下面／旁邊）哪一種放得下比較大的 CD 就用哪一種
+  const box = $("nowp"); if (!box.offsetWidth) return;
+  box.classList.toggle("short", box.offsetHeight < 112);
+  const max = (tall) => { box.classList.toggle("tall", tall); const m = cdRoom(tall); return Math.min(box.offsetWidth - m.w, box.offsetHeight - m.h); };
+  const want = cdWant || 170, row = Math.min(max(false), want), col = Math.min(max(true), want), tall = col >= row;
+  box.classList.toggle("tall", tall);
+  box.style.setProperty("--cd", Math.round(Math.max(20, tall ? col : row)) + "px");
+}
+new ResizeObserver(fitCd).observe($("nowp"));
+function placeNow() { placeNowBox(); fitCd(); }
+function placeNowBox() {
   const box = $("nowp"), wx = $("wx"), filt = $("filter");
   let lay = {};
   try { lay = JSON.parse(localStorage.getItem("jarvis_layout") || "{}") || {}; } catch {}
-  if (lay.nowp || innerWidth <= 700) { box.classList.toggle("tall", box.getBoundingClientRect().height > 190); return; }
+  if ((window.layoutHas ? window.layoutHas("nowp") : lay.nowp) || innerWidth <= 700) { return; }
   for (const p of ["left", "top", "width", "height"]) box.style[p] = "";
-  if (box.hidden) return;
+  if (box.hidden && !document.body.classList.contains("layedit")) return;
   // 剛好塞滿天氣下面到篩選上面那一格（兩塊照現在實際的位置算，主人拖過也跟著）
   const W = wx.getBoundingClientRect(), F = filt.getBoundingClientRect(), GAP = 12;
   if (!F.width) return;
   const top = (W.height ? W.bottom : F.top - 240) + GAP, h = F.top - GAP - top;
   if (h < 90) {  // 中間放不下：退回放在篩選面板的右邊
     Object.assign(box.style, { left: F.right + GAP + "px", top: Math.max(4, F.bottom - 152) + "px", width: "260px", height: "152px" });
-    box.classList.remove("tall"); return;
+    return;
   }
   Object.assign(box.style, { left: F.left + "px", width: F.width + "px", top: top + "px", height: h + "px" });
-  const tall = h > 190;
-  box.classList.toggle("tall", tall);
-  if (tall) box.style.setProperty("--cd", Math.max(70, Math.min(150, h - 128, F.width - 80)) + "px");
 }
 // 音樂在別台裝置播的時候，這個頁面收不到播放狀態，改問 JARVIS（頁面看得到才問）
 async function pollNow() {
@@ -4183,6 +4283,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
     { id: "left",   name: "左側面板",    kind: "panel", minW: 180, minH: 80 },
     { id: "filter", name: "篩選",        kind: "panel", minW: 160, minH: 60 },
     { id: "nowp",   name: "正在播放",    kind: "panel", minW: 200, minH: 60 },
+    { id: "nowpCd", name: "CD",          kind: "cd" },   // 只能改大小；拖它＝移動整個「正在播放」
     { id: "clock",  name: "時間",        kind: "chips" },
     { id: "wx",     name: "天氣",        kind: "chips" },
     { id: "cal",    name: "今天行程",    kind: "panel", minW: 200, minH: 90 },
@@ -4206,6 +4307,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
   function apply(it) {
     const e = $(it.id), v = layout[it.id];
     if (!e) return;
+    if (it.kind === "cd") { cdWant = v && v.size > 0 ? v.size : 0; fitCd(); return; }
     for (const p of PROPS) e.style[p] = "";
     if (it.kind === "hud") e.style.removeProperty("--hudW");
     if (!v) return;
@@ -4228,12 +4330,19 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
   function current(it) {
     const e = $(it.id), r = e.getBoundingClientRect();
     if (it.kind === "chips") return layout[it.id] ? { ...layout[it.id] } : { dx: 0, dy: 0, s: 1 };
+    if (it.kind === "cd") return { size: e.offsetWidth };
     if (it.kind === "hud") return { x: r.left, y: r.top, size: $("hudBtn").getBoundingClientRect().width };
     return { x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
   let editing = false, frames = [];
-  function frameRect(it) { return (it.kind === "hud" ? $("hudBtn") : $(it.id)).getBoundingClientRect(); }
+  function frameRect(it) {
+    if (it.kind === "cd") {   // CD 會轉，外框會跟著忽大忽小：用中心點和原本的大小算
+      const e = $(it.id), r = e.getBoundingClientRect(), n = e.offsetWidth;
+      return { left: r.left + r.width / 2 - n / 2, top: r.top + r.height / 2 - n / 2, width: n, height: n };
+    }
+    return (it.kind === "hud" ? $("hudBtn") : $(it.id)).getBoundingClientRect();
+  }
   function sync() {
     for (const f of frames) {
       const r = frameRect(f.it);
@@ -4244,11 +4353,26 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
 
   function startDrag(ev, it, mode) {
     ev.preventDefault(); ev.stopPropagation();
+    if (it.kind === "cd" && mode === "move") it = ITEMS.find((x) => x.id === "nowp");
+    const cdBox = it.kind === "cd" ? { it: ITEMS.find((x) => x.id === "nowp"), had: layout.nowp, r: $("nowp").getBoundingClientRect() } : null;
     const start = current(it), x0 = ev.clientX, y0 = ev.clientY;
     const baseW = it.kind === "chips" ? $(it.id).getBoundingClientRect().width : 0;
     const tgt = window;
+    document.body.classList.add("dragging");
     const move = (m) => {
       const dx = m.clientX - x0, dy = m.clientY - y0, v = { ...start };
+      if (cdBox) {   // CD 拉到比框還大：框跟著長大
+        const { r } = cdBox, redo = () => { apply(cdBox.it); placeNow(); return cdRoom(); };
+        if (cdBox.had) layout.nowp = cdBox.had; else delete layout.nowp;
+        let k = redo();
+        const size = Math.round(clamp(start.size + Math.max(dx, dy), 36, Math.min(innerWidth - k.w, innerHeight - k.h) - 10));
+        layout.nowpCd = { size }; cdWant = size; k = redo();
+        for (let i = 0, w = r.width, h = r.height; i < 3 && (size + k.w > w || size + k.h > h); i++) {   // 框變高會換成直的排法，要留的空間不一樣：再算一次
+          w = Math.max(w, size + k.w); h = Math.max(h, size + k.h);
+          layout.nowp = { x: r.left, y: r.top, w, h }; k = redo();
+        }
+        apply(it); sync(); return;
+      }
       if (mode === "move") {
         if (it.kind === "chips") { v.dx += dx; v.dy += dy; } else { v.x += dx; v.y += dy; }
       } else if (it.kind === "chips") v.s = clamp(start.s * (baseW + dx) / baseW, 0.6, 2.2);
@@ -4262,12 +4386,12 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
       }
       layout[it.id] = v; apply(it); sync();
     };
-    const up = () => { tgt.removeEventListener("pointermove", move); tgt.removeEventListener("pointerup", up); tgt.removeEventListener("pointercancel", up); save(); placeNow(); sync(); };
+    const up = () => { tgt.removeEventListener("pointermove", move); tgt.removeEventListener("pointerup", up); tgt.removeEventListener("pointercancel", up); document.body.classList.remove("dragging"); save(); placeNow(); sync(); };
     tgt.addEventListener("pointermove", move); tgt.addEventListener("pointerup", up); tgt.addEventListener("pointercancel", up);
   }
 
   function setEditing(on) {
-    editing = on;
+    editing = on; document.body.classList.toggle("layedit", on); placeNow();
     $("layBtn").textContent = on ? "✓ 完成" : "✎ 版面";
     $("layBtn").classList.toggle("on", on);
     $("layReset").hidden = !on; $("layHint").hidden = !on;
@@ -4276,7 +4400,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
       for (const it of ITEMS) {
         if (!$(it.id)) continue;
         const el = document.createElement("div");
-        el.className = "layframe" + (it.kind === "chips" ? " chipsf" : "");
+        el.className = "layframe" + (it.kind === "chips" ? " chipsf" : it.kind === "cd" ? " cdf" : "");
         const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = it.name;
         const rs = document.createElement("div"); rs.className = "rs"; rs.title = "拉這裡改大小";
         el.append(nm, rs); document.body.append(el);

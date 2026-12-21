@@ -298,19 +298,23 @@ class Brain:
         }
         self._locks: dict[str, asyncio.Lock] = {}
         self._rbk_notes: dict[str, list[str]] = {}
+        self.last_who: dict[str, str] = {}  # 上一則是誰回答的（jarvis／rebekah）：電話用它決定用誰的聲音、下一句給誰
         self._partner: dict[str, str] = {}  # 這則訊息送出時主人正在跟誰講（jarvis／rebekah）  # 主人直接跟 Rebekah 講的話：下次 Claude 回答時帶上（共用記憶）
 
     def _save(self) -> None:
         write_json(SESSIONS_FILE, self._sessions)
 
     def _options(self, resume: str | None, model: str, early: bool = False) -> ClaudeAgentOptions:
+        gw = router.is_gateway(model)
+        web = [] if gw else web_tools()  # WebSearch 是 Claude 伺服器端的工具，別的模型沒有
         return ClaudeAgentOptions(
+            **({"env": router.gateway_env(), "effort": "low"} if gw else {}),  # 閘道的 qwen 不收 medium
             include_partial_messages=early,  # 邊寫邊收：第一句寫完就先合成語音
             model=model,
-            system_prompt=system_prompt(),
+            system_prompt=system_prompt() + (router.GATEWAY_NOTE if gw else ""),
             mcp_servers={"jarvis": jarvis_server},
-            tools=web_tools(),  # 關掉 Bash / 檔案等內建工具，只留網路搜尋和 jarvis 工具
-            allowed_tools=ALLOWED_TOOL_NAMES + web_tools(),
+            tools=web,  # 關掉 Bash / 檔案等內建工具，只留網路搜尋和 jarvis 工具
+            allowed_tools=ALLOWED_TOOL_NAMES + web,
             setting_sources=[],  # 不讀你機器上的 Claude Code 設定
             resume=resume,
             max_turns=20,
@@ -361,7 +365,7 @@ class Brain:
         self._phone = True
         sess = self._sessions.get(key) or {}
         fresh = not sess or sess.get("turns", 0) >= MAX_SESSION_TURNS or time.time() - (sess.get("t") or 0) > SESSION_IDLE_SEC \
-            or sess.get("prompt_hash") != _prompt_hash()
+            or sess.get("prompt_hash") != _prompt_hash() or router.is_gateway(sess.get("model", ""))
         self._resident_for(None if fresh else sess["id"], router.MODELS["haiku"])
 
     def phone_close(self) -> None:
@@ -394,6 +398,7 @@ class Brain:
 
             send = one()
         live_text, warmer = "", firstline.Warmer()
+        gw, acted = router.is_gateway(model), False
         say = stream_to.get()
         if self._phone and say and not blocks and early:
             src = self._resident_for(resume, model).turn(prompt)
@@ -413,16 +418,21 @@ class Brain:
                     if say:
                         say(live_text, False)
             elif isinstance(msg, AssistantMessage):
+                if gw and getattr(msg, "error", None):  # 閘道的錯誤訊息，不是回答：等下面的 ResultMessage 處理
+                    continue
                 progress["started"] = True
                 usage.on_assistant(msg)
                 for b in msg.content:
                     if isinstance(b, TextBlock):
+                        if gw:
+                            b.text = router.tidy(b.text)
                         texts.append(b.text)
                         if say:
                             say(b.text, True)
                         if early:  # 寫完了：補上剛才還不確定的最後幾段
                             warmer.feed(b.text, done=True)
                     elif isinstance(b, ToolUseBlock):
+                        acted = True
                         name = b.name.removeprefix("mcp__jarvis__")
                         if name == "WebSearch":
                             from . import skills
@@ -434,6 +444,14 @@ class Brain:
             elif isinstance(msg, ResultMessage):
                 session_id = msg.session_id
                 result_text = msg.result or ""
+                if gw:  # 不是 Claude 的額度，不記進用量
+                    if msg.is_error:
+                        log.warning("閘道 %s 出錯：%s", model, result_text[:300])
+                        if not acted:
+                            raise router.GatewayDown(result_text[:200])
+                        raise RuntimeError(f"{router.label(model)} 做到一半斷線了，前面的動作可能已經做了，請先確認再重試。")
+                    result_text = router.tidy(result_text)
+                    continue
                 usage.on_result(msg)
                 if msg.total_cost_usd:
                     log.info("session 累計（等值 API 價）: $%.4f（這回合用 %s）", msg.total_cost_usd, router.label(model))
@@ -512,7 +530,13 @@ class Brain:
         from . import skills
 
         said = prompt.split("\n\n（主人正在用語音")[0]  # 主人真正講的話：比對 skill 用
+        self.last_who[key] = "jarvis"
         unsure = _unsure(said) if role == "voice" else ""
+        manual, _rest = skills.slash(said) if role in ("user", "voice") else ("", "")
+        if manual:  # 「/指令 內容」：手動啟用 skill；畫面和對話紀錄照原樣，大腦只看內容
+            shown, said = shown or prompt, _rest
+            _tail = prompt.partition("\n\n（主人正在用語音")
+            prompt = (_rest or skills.NO_TEXT) + _tail[1] + _tail[2]
         fresh_ctx = self._context_block(key, True)  # 先組好，避免把這則訊息自己也算進「先前的對話」
         log_turn(key, role, shown or prompt)
         if role in ("user", "voice") and not blocks:  # 主人叫 Rebekah：直接由 Gemini 回答，不經過 Claude
@@ -524,7 +548,7 @@ class Brain:
                 _t0 = time.time()
                 from .memory import recent_history
                 past = recent_history(key, 10, 4000)
-                ans, err = await gem.ask(q or "主人叫了你的名字，簡短打個招呼。", chat=True, context=past, unsure=unsure)
+                ans, err = await gem.ask(q or "主人叫了你的名字，簡短打個招呼。", chat=True, context=past, unsure=unsure, skill=manual)
                 if not ans:
                     log.info("Rebekah 回答失敗：%s", err)
                 handoff = gem.TO_JARVIS in ans  # 要實際動手的事（播音樂、行程、裝置…）：她不能做，轉給 Jarvis
@@ -542,6 +566,7 @@ class Brain:
                 bus.publish("message", role="assistant", text=reply[:20000], who="rebekah")
                 if not handoff:
                     bus.set_status("idle")
+                    self.last_who[key] = "rebekah"
                     return reply
                 bus.set_status("thinking", prompt[:80])
                 prompt = "（主人剛才是對 Rebekah 說這句話，但這件事需要實際操作，她不能做，已經轉交給你。直接處理，不用提 Rebekah。）\n" + prompt
@@ -554,6 +579,11 @@ class Brain:
             sess = None
         if sess and sess.get("prompt_hash") != _prompt_hash():
             log.info("system prompt 或工具有更新，換新 session 讓它生效")
+            sess = None
+        pdf = bool(blocks) and any(b.get("type") == "document" for b in blocks)
+        to_gw = router.is_gateway(router.pick(prompt, role)[0]) and not pdf
+        if sess and router.is_gateway(sess.get("model", "")) != to_gw:
+            log.info("換到另一家的模型，開新 session（帶入記憶與對話紀錄）")
             sess = None
 
         mh = _mem_hash()
@@ -581,8 +611,9 @@ class Brain:
         sk_seen: dict[str, str] = dict((sess or {}).get("skills") or {})
         if role in ("user", "voice"):
             _fs = skills.REHEAR if unsure else ""
-            _sk_full = skills.hint(said, {}, _fs)[0] if sk_seen else ""
-            _sk, sk_seen = skills.hint(said, sk_seen, _fs)
+            _hint = (lambda seen: skills.manual(manual, seen)) if manual else (lambda seen: skills.hint(said, seen, _fs))
+            _sk_full = _hint({})[0] if sk_seen else ""
+            _sk, sk_seen = _hint(sk_seen)
             from . import projects
 
             _pj_full = projects.hint(said, {})[0] if sk_seen else ""
@@ -599,20 +630,35 @@ class Brain:
         model, why = router.pick(prompt, role, (sess or {}).get("model", ""), (sess or {}).get("t", 0.0))
         if blocks and router.mode() == "auto" and model != router.default_model():
             model, why = router.default_model(), "有附件"  # 檔案是外部內容：不交給小模型
+        if router.is_gateway(model):
+            if to_gw:
+                ctx, fresh_ctx = (c.replace("可用（WebSearch）", "可用（browse_page）") for c in (ctx, fresh_ctx))
+            else:
+                model, why = router.default_model(), "有 PDF，閘道的模型讀不了"
+                bus.publish("notice", text=f"PDF 只有 Claude 讀得了，這一則改用 {router.label(model)}。")
         log.info("這回合用 %s（%s）", router.label(model), why)
         bus.publish("model", model=model, mode=router.mode(), why=why)
         progress = {"started": False}
         prompt += skills.always_note()
         try:
             reply, sid = await self._run(ctx + prompt, resume, progress, model, blocks, role in ("user", "voice"))
-        except Exception:
-            if resume is None or progress["started"]:
+        except Exception as e:
+            if router.is_gateway(model) and (isinstance(e, router.GatewayDown) or not progress["started"]):
+                log.warning("閘道 %s 不能用，這一則改用 Claude：%s", model, str(e)[:200])
+                old, model = model, router.default_model()
+                bus.publish("notice", text=f"{router.label(old)} 現在連不上，這一則先用 {router.label(model)} 回答。")
+                bus.publish("model", model=model, mode=router.mode(), why="閘道連不上")
+                fresh_ctx = fresh_ctx.replace("可用（browse_page）", "可用（WebSearch）")
+                reply, sid = await self._run(fresh_ctx + prompt, None, {"started": False}, model, blocks, role in ("user", "voice"))
+                sess = resume = None
+            elif resume is None or progress["started"]:
                 raise
-            # 多半是 session 檔不在這台機器上（換機器／重灌）。只在什麼都還沒發生時重試，
-            # 免得工具（寄信、撥號）被執行兩次。
-            log.exception("resume %s 失敗，改開新 session 並帶入記憶與對話紀錄", resume)
-            reply, sid = await self._run(fresh_ctx + prompt, None, {"started": False}, model, blocks)
-            sess = None
+            else:
+                # 多半是 session 檔不在這台機器上（換機器／重灌）。只在什麼都還沒發生時重試，
+                # 免得工具（寄信、撥號）被執行兩次。
+                log.exception("resume %s 失敗，改開新 session 並帶入記憶與對話紀錄", resume)
+                reply, sid = await self._run(fresh_ctx + prompt, None, {"started": False}, model, blocks)
+                sess = None
 
         from . import compact
 

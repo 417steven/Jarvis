@@ -3,7 +3,7 @@
 // 中心永遠在 JARVIS 核心節點上，大小跟著節點網路走；3D 球體模式時跟節點一起轉（共用 SPHERE 的旋轉矩陣），
 // 所以原本所有的節點和連線都還在，只是包在粒子裡面。
 (() => {
-  const E = (window.ENTITY = { ok: false, on: false, energy: 0.1, boost: 0 });
+  const E = (window.ENTITY = { ok: false, on: false, energy: 0.1, boost: 0, voice: 0, t: 0 });
   const CFG = window.ENTITY_CFG || {};   // 手機版：粒子數、球的位置和角度由頁面決定
   const N = CFG.n || Math.min(170000, Math.max(80000, Math.round((screen.width * screen.height) / 12)));
   E.n = N;   // 實際畫幾顆（跑不動時頁面可以調小）
@@ -24,7 +24,7 @@ float snoise(vec3 v){
   vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
   vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
   vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
-  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(-1.0e-4));   // 不用 0：h 剛好是 0 的情況很多，GPU 和 JS 進位不同會算出相反的結果（網路節點要跟粒子用同一個外型）
   vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
   vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
   vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
@@ -87,17 +87,20 @@ precision mediump float; out vec4 o; void main(){ o = vec4(0.0); }`;
 precision highp float;
 layout(location=0) in vec4 aPos;
 layout(location=1) in vec4 aSeed;
-uniform mat3 uM; uniform vec2 uC, uRes; uniform float uR, uF, uS, uDpr, uT, uE, uRbk;
+uniform mat3 uM; uniform vec2 uC, uRes; uniform float uR, uF, uS, uDpr, uT, uE, uRbk, uV;
 out vec3 vCol; out float vA;
 ${NOISE}
 void main(){
-  vec3 q = (aPos.xyz * uM) * 2.2;   // 平靜時那一團剛好包住所有節點
+  vec3 pm = aPos.xyz;
+  // 正在講話：整團跟著音量脹縮，表面再隨聲音起伏（哪裡鼓起來一直在流動）。網路節點的說話起伏用同一條公式（E.shapeAt），所以會貼著動
+  if (uV > 0.003) pm *= 1.0 + uV*(0.05 + 0.045*snoise(pm/max(length(pm),1e-4)*2.3 + vec3(0.0, uT*0.9, 0.0)));
+  vec3 q = (pm * uM) * 2.2;   // 平靜時那一團剛好包住所有節點
   float k = uF / (uF + q.z*uR);
   vec2 s = uC + q.xy * uR * k * uS;
   gl_Position = vec4(s.x/uRes.x*2.0-1.0, 1.0-s.y/uRes.y*2.0, 0.0, 1.0);
   float life = aPos.w;
   float fade = smoothstep(0.0,0.12,life) * (1.0 - smoothstep(0.9,1.0,life));
-  gl_PointSize = max(1.0, (0.9 + aSeed.x*1.4) * k * uDpr * (0.9 + 0.2*uE));
+  gl_PointSize = max(1.0, (0.9 + aSeed.x*1.4) * k * uDpr * (0.9 + 0.2*uE + 0.10*uV));
   // 主人要求（2026-12-20）：Jarvis 模式全橘、Rebekah 模式全紫；各用深淺兩種，看得出漩渦
   float hsd = fract(sin(dot(aSeed, vec4(12.9898,78.233,37.719,4.581))) * 43758.5453);
   // 逐顆混雜遠看會糊成粉灰色 → 照畫面位置分成深、淺兩股慢慢旋轉的漩渦（對稱，所以還是各半），交界處才混在一起
@@ -105,7 +108,7 @@ void main(){
   float side = sin(ang + rad*2.4 - uT*0.10 + 0.5*snoise(vec3(q.xy*1.1, uT*0.05))) + (hsd-0.5)*0.9;
   vec3 colA = mix(vec3(1.0,0.50,0.06), vec3(0.80,0.62,1.0), uRbk), colB = mix(vec3(1.0,0.38,0.03), vec3(0.56,0.26,1.0), uRbk), spark = mix(vec3(1.0,0.66,0.25), vec3(0.93,0.89,1.0), uRbk);
   vCol = mix(mix(colA, colB, step(side, 0.0)), spark, step(0.95, aSeed.w)*0.5);
-  vA = fade * clamp(0.55*k, 0.22, 0.85) * (0.72 + 0.35*uE);
+  vA = fade * clamp(0.55*k, 0.22, 0.85) * (0.72 + 0.35*uE + 0.12*uV);
 }`;
   const REN_FS = `#version 300 es
 precision mediump float;
@@ -173,10 +176,86 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     let e = 0.1;
     try {
       if (typeof hudStatus !== "undefined" && ["thinking", "working", "waiting"].includes(hudStatus)) e = 0.42;
-      if (typeof speakingNow !== "undefined" && speakingNow) e = Math.max(e, 0.32 + Math.min(0.4, (typeof playLevel === "function" ? playLevel() : 0) * 2.2));
+      if (typeof speakingNow !== "undefined" && speakingNow) e = Math.max(e, 0.2 + 0.06 * (E.voice || 0));   // 講話時不要散太開，才看得出外型跟著聲音動
     } catch {}
     return Math.max(e, E.boost);
   }
+  // 現在念得多大聲（0～1）：跟著每個音節起伏。音量照最近的最大聲算比例，換聲音、調音量都一樣明顯
+  let vPeak = 0.05;
+  function voiceStep(dt) {
+    let lv = 0;
+    try {
+      if (typeof speakingNow !== "undefined" && speakingNow) lv = typeof voiceLevel === "function" ? voiceLevel() : typeof playLevel === "function" ? playLevel() : 0;
+    } catch {}
+    vPeak = Math.max(0.02, vPeak * Math.exp(-dt / 8), lv);
+    const x = Math.min(1, lv / (vPeak * 0.8)), v = E.voice || 0;
+    E.voice = v + (x - v) * Math.min(1, dt * (x > v ? 15 : 5));   // 上升快、下降慢一點；太快會變成一直抖
+    if (E.voice < 0.002) E.voice = 0;
+  }
+  // 跟 shader 裡一模一樣的 simplex noise：算網路節點要跟著粒子外型動多少
+  const fl = Math.floor, m289 = (x) => x - 289 * fl(x / 289), perm = (x) => m289((x * 34 + 1) * x);
+  function snoise(x, y, z) {
+    const s = (x + y + z) / 3, i = fl(x + s), j = fl(y + s), k = fl(z + s), t = (i + j + k) / 6;
+    const x0 = x - i + t, y0 = y - j + t, z0 = z - k + t;
+    const gx = x0 >= y0 ? 1 : 0, gy = y0 >= z0 ? 1 : 0, gz = z0 >= x0 ? 1 : 0, lx = 1 - gx, ly = 1 - gy, lz = 1 - gz;
+    const ox = [0, Math.min(gx, lz), Math.max(gx, lz), 1], oy = [0, Math.min(gy, lx), Math.max(gy, lx), 1], oz = [0, Math.min(gz, ly), Math.max(gz, ly), 1];
+    const ii = m289(i), jj = m289(j), kk = m289(k);
+    let out = 0;
+    for (let c = 0; c < 4; c++) {
+      const cx = x0 - ox[c] + c / 6, cy = y0 - oy[c] + c / 6, cz = z0 - oz[c] + c / 6;
+      let m = 0.6 - (cx * cx + cy * cy + cz * cz); if (m <= 0) continue;
+      const p = perm(perm(perm(kk + oz[c]) + jj + oy[c]) + ii + ox[c]);
+      const q = p - 49 * fl(p / 49), a = fl(q / 7), b = fl(q - 7 * a);
+      const px = a * (2 / 7) - 13 / 14, py = b * (2 / 7) - 13 / 14, h = 1 - Math.abs(px) - Math.abs(py), sh = h <= -1e-4 ? -1 : 0;
+      const ux = px + (fl(px) * 2 + 1) * sh, uy = py + (fl(py) * 2 + 1) * sh;
+      const nrm = 1.79284291400159 - 0.85373472095314 * (ux * ux + uy * uy + h * h);
+      m *= m; out += m * m * nrm * (ux * cx + uy * cy + h * cz);
+    }
+    return 42 * out;
+  }
+  E._noise = snoise; E._NOISE = NOISE;   // 測試用：確認跟 shader 算出來一樣
+  // ---- 粒子現在的外型：每秒約 12 次從 GPU 抽幾千顆的位置回來，算每個方向鼓出多少。
+  // 粒子會被流場帶著跑，用公式猜不準（實測相關只有 0.3），所以直接量。用 fence 等 GPU 好了才讀，不會卡畫面 ----
+  const SN = 4000, DN = 72, DIR = [], dev = new Float32Array(DN), hit = new Float32Array(SN * 4);
+  for (let i = 0; i < DN; i++) { const y = 1 - 2 * (i + 0.5) / DN, a = i * 2.399963, q = Math.sqrt(1 - y * y); DIR.push([q * Math.cos(a), y, q * Math.sin(a)]); }
+  const SIZE0 = 0.437;   // 平靜時的平均大小
+  const FOLLOW = 2.3;    // 節點跟著外型動的倍率：1 = 跟粒子表面一樣多
+  let rb = null, fence = null, askAt = 0, gotAt = 0, wantShape = 0, grow = 0;
+  E.shapeStep = (now) => {
+    if (fence) {
+      const st = gl.getSyncParameter(fence, gl.SYNC_STATUS);
+      if (st !== gl.SIGNALED) return;
+      gl.deleteSync(fence); fence = null;
+      gl.bindBuffer(gl.COPY_READ_BUFFER, rb); gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, hit); gl.bindBuffer(gl.COPY_READ_BUFFER, null);
+      const w = new Float32Array(DN), v = new Float32Array(DN), n = Math.min(SN, E.n);
+      for (let i = 0; i < n; i++) {
+        const x = hit[i * 4], y = hit[i * 4 + 1], z = hit[i * 4 + 2], q = x * x + y * y + z * z, k = 1 / Math.sqrt(q || 1e-9);
+        for (let d = 0; d < DN; d++) { const D = DIR[d], c = (x * D[0] + y * D[1] + z * D[2]) * k - 0.88; if (c > 0) { w[d] += c; v[d] += c * q * q; } }   // 四次方平均：看的是外緣，不是中間
+      }
+      let m = 0; for (let d = 0; d < DN; d++) { v[d] = w[d] ? Math.pow(v[d] / w[d], 0.25) : SIZE0; m += v[d] / DN; }
+      const a = gotAt ? 1 - Math.exp(-(now - gotAt) / 220) : 1; gotAt = now;
+      for (let d = 0; d < DN; d++) dev[d] += (v[d] / m - 1 - dev[d]) * a;
+      grow += (Math.max(-0.12, Math.min(0.2, m / SIZE0 - 1)) - grow) * a;
+      return;
+    }
+    if (now - wantShape > 500 || now - askAt < 80) return;   // 沒有網路要帶（手機版、2D）就不用量
+    askAt = now;
+    if (!rb) { rb = gl.createBuffer(); gl.bindBuffer(gl.COPY_WRITE_BUFFER, rb); gl.bufferData(gl.COPY_WRITE_BUFFER, SN * 16, gl.STREAM_READ); }
+    gl.bindBuffer(gl.COPY_READ_BUFFER, buf[cur]); gl.bindBuffer(gl.COPY_WRITE_BUFFER, rb);
+    gl.copyBufferSubData(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, Math.min(SN, N) * 16);
+    gl.bindBuffer(gl.COPY_READ_BUFFER, null); gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+    fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+  };
+  const devAt = (x, y, z) => { let w = 0, s = 0; for (let d = 0; d < DN; d++) { const D = DIR[d], c = x * D[0] + y * D[1] + z * D[2] - 0.86; if (c > 0) { w += c; s += c * dev[d]; } } return w ? s / w : 0; };
+  // 網路節點的伸縮比例：(x,y,z) = 節點的方向（單位向量）。粒子那一團在這個方向鼓出來，節點就跟著往外；凹進去就往裡
+  E.shapeAt = (x, y, z, h = 0.5) => {
+    wantShape = performance.now();
+    const V = E.voice || 0;
+    let f = 0.93 * E.breathAt() * (1 + grow + Math.max(-0.5, Math.min(0.5, FOLLOW * devAt(x, y, z))));   // 0.93：鼓出來時節點還留在粒子裡面
+    if (V > 0.003) f *= 1 + V * (0.05 + 0.045 * snoise(x * 2.3, y * 2.3 + (E.t || 0) * 0.9, z * 2.3));
+    return f + 0.012 * Math.sin((E._ph || 0) * 44 + h * 40);
+  };
+  E._devAt = devAt;
   function geom() {   // 中心（螢幕座標）、半徑（圖的單位）、縮放、旋轉矩陣
     if (CFG.geom) return CFG.geom();
     let cx = innerWidth / 2, cy = innerHeight / 2, z = 1, R = netR, M = null;
@@ -216,6 +295,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     raf = requestAnimationFrame(frame);
     if (!E.on) return;
     const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000; last = now;
+    E.t = t; voiceStep(dt);
     E.energy += (wantEnergy() - E.energy) * Math.min(1, dt * 1.6);
     // 呼吸：平靜時約 9 秒一次，在想／在講時變快變深
     E._ph = (E._ph || 0) + dt / (9.0 - 3.0 * Math.min(1, E.energy));
@@ -229,7 +309,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     bctx.fillStyle = "#04060d"; bctx.fillRect(0, 0, bg.width, bg.height);
     if (starImg) bctx.drawImage(starImg, 0, 0);
     const rp = g.R * g.z * d, gr = bctx.createRadialGradient(g.cx * d, g.cy * d, 0, g.cx * d, g.cy * d, rp * 1.25);
-    gr.addColorStop(0, `rgba(${mx(255, 170)},${mx(150, 125)},${mx(50, 255)},${0.07 + 0.06 * E.energy})`); gr.addColorStop(0.5, `rgba(${mx(255, 130)},${mx(110, 80)},${mx(20, 255)},${0.025 + 0.03 * E.energy})`); gr.addColorStop(1, "rgba(0,0,0,0)");
+    gr.addColorStop(0, `rgba(${mx(255, 170)},${mx(150, 125)},${mx(50, 255)},${0.07 + 0.06 * E.energy + 0.06 * E.voice})`); gr.addColorStop(0.5, `rgba(${mx(255, 130)},${mx(110, 80)},${mx(20, 255)},${0.025 + 0.03 * E.energy})`); gr.addColorStop(1, "rgba(0,0,0,0)");
     bctx.fillStyle = gr; bctx.fillRect(0, 0, bg.width, bg.height);
     // 粒子
     gl.viewport(0, 0, cv.width, cv.height);
@@ -240,9 +320,10 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     gl.uniformMatrix3fv(pR.u.uM, false, [...M[0], ...M[1], ...M[2]]);
     gl.uniform2f(pR.u.uC, g.cx * d, g.cy * d); gl.uniform2f(pR.u.uRes, cv.width, cv.height);
     gl.uniform1f(pR.u.uR, g.R * E.breathAt()); gl.uniform1f(pR.u.uF, 700); gl.uniform1f(pR.u.uS, g.z * d); gl.uniform1f(pR.u.uDpr, d);
-    gl.uniform1f(pR.u.uT, t); gl.uniform1f(pR.u.uE, E.energy); gl.uniform1f(pR.u.uRbk, rbkMix);
+    gl.uniform1f(pR.u.uT, t); gl.uniform1f(pR.u.uE, E.energy); gl.uniform1f(pR.u.uRbk, rbkMix); gl.uniform1f(pR.u.uV, E.voice);
     gl.bindVertexArray(vao[cur]); gl.drawArrays(gl.POINTS, 0, E.n);
     gl.bindVertexArray(null);
+    E.shapeStep(now);
   }
 
   // 呼吸波形：-1～1，吸氣快、吐氣慢

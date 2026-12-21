@@ -6,6 +6,15 @@
 (() => {
   const G = (window.gesture = { mode: "off" });
   const hasDesk = () => !!(window.pywebview && window.pywebview.api && window.pywebview.api.mouse);
+  // 自己畫的手（介面會把 emoji 拿掉，所以不用 emoji）：open 張開｜fist 握拳｜pinch 捏住
+  const HAND = {
+    open: '<path d="M7 12.6V6.4a1.4 1.4 0 0 1 2.8 0V11M9.8 11V4.6a1.4 1.4 0 0 1 2.8 0V11M12.6 11V5.4a1.4 1.4 0 0 1 2.8 0v6.1M15.4 11.5V7.6a1.4 1.4 0 0 1 2.8 0v6.9c0 4-2.4 6.7-6 6.7-2.7 0-4.3-1.2-5.7-3.5l-2.7-4.3a1.4 1.4 0 0 1 2.3-1.5L7 13.2"/>',
+    fist: '<path d="M6 11.6V9.2a1.5 1.5 0 0 1 3 0v1.6M9 10.6V8.2a1.5 1.5 0 0 1 3 0v2.4M12 10.6V8.4a1.5 1.5 0 0 1 3 0v2.4M15 10.8V9.4a1.5 1.5 0 0 1 3 0v5c0 3.7-2.3 6.1-6 6.1s-6-2.2-6-5.7v-3.2h6.3a1.8 1.8 0 0 1 0 3.6H9.6"/>',
+    pinch: '<circle cx="7.8" cy="11.6" r="3.3"/><path d="M11 10.4V4.8a1.4 1.4 0 0 1 2.8 0V11M13.8 11V5.8a1.4 1.4 0 0 1 2.8 0v6M16.6 11.8V8.2a1.4 1.4 0 0 1 2.8 0v5.5c0 4.3-2.4 7-6 7-2.8 0-4.6-2-5.2-5.8"/>',
+  };
+  G.icon = (k) => `<svg viewBox="0 0 24 24">${HAND[k]}</svg>`;
+  let lookNow = "";
+  function look(k) { if (k === lookNow) return; lookNow = k; if (HAND[k]) cur.innerHTML = G.icon(k); else cur.textContent = k; }   // 游標上的圖示：有變才重畫
   const PW = 200, PH = 150;
   let lm = null, video = null, stream = null, timer = 0, cur = null, box = null, ctx = null, stat = null, busy = false;
   let sx = 0.5, sy = 0.5, ox = 0, oy = 0, moverKey = "", centered = false, lastSeen = 0, lastSent = 0, lastHover = 0;
@@ -25,6 +34,7 @@
     st.textContent = `#gCur{position:fixed;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:2px solid rgb(var(--ac,255,155,66));
       background:rgba(var(--ac,255,155,66),.18);box-shadow:0 0 16px rgb(var(--ac,255,155,66)),inset 0 0 8px rgb(var(--ac,255,155,66));pointer-events:none;z-index:2147483647;display:none;
       font:16px/30px sans-serif;text-align:center;will-change:transform}
+      #gCur svg{width:21px;height:21px;margin-top:4.5px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 2px #000)}#gCur.pinch svg{stroke:#1a1206;filter:none}
       #gCur.pinch{background:rgba(255,255,255,.6)}#gCur.grab{border-color:#ffb43c;background:rgba(255,180,60,.45);box-shadow:0 0 16px #ffb43c}
       #gCur.scroll{border-color:#7dff8a;background:rgba(125,255,138,.3);box-shadow:0 0 16px #7dff8a}
       #gBox{position:fixed;left:12px;bottom:12px;width:${PW}px;height:${PH + 18}px;z-index:2147483646;border:1px solid rgba(var(--ac,255,155,66),.4);border-radius:8px;overflow:hidden;
@@ -35,7 +45,7 @@
       #gBox span{position:absolute;left:6px;top:3px;font:11px monospace;color:rgb(var(--ac,255,155,66));text-shadow:0 0 3px #000}
       #gBox b{position:absolute;left:0;right:0;bottom:0;height:18px;font:11px/18px monospace;color:#cfefff;padding:0 6px;font-weight:normal;white-space:nowrap;overflow:hidden}`;
     document.head.append(st);
-    cur = document.createElement("div"); cur.id = "gCur"; cur.textContent = "✋"; document.body.append(cur);
+    cur = document.createElement("div"); cur.id = "gCur"; look("open"); document.body.append(cur);
     box = document.createElement("div"); box.id = "gBox"; box.innerHTML = `<canvas width=${PW} height=${PH}></canvas><span></span><em></em><i data-d="-1" style="right:26px" title="降低靈敏度">−</i><i data-d="1" style="right:4px" title="提高靈敏度">+</i><b></b>`;
     document.body.append(box);
     ctx = box.querySelector("canvas").getContext("2d"); stat = box.querySelector("b");
@@ -348,7 +358,7 @@
     }
     cur.className = A.dragging || A.rdrag && performance.now() - A.pinAt >= 300 ? "grab" : A.twoN >= 3 ? "scroll" : A.pin ? "pinch" : "";
     const show = SW.show && performance.now() - SW.showAt < 900 ? SW.show : "";
-    cur.textContent = show && /^[←→]/.test(show) ? show[0] : A.dragging ? "✊" : A.twoN >= 3 ? "↕" : A.pin === "m" ? "R" : A.pin ? "👌" : "✋";
+    look(show && /^[←→]/.test(show) ? show[0] : A.dragging ? "fist" : A.twoN >= 3 ? "↕" : A.pin === "m" ? "R" : A.pin ? "pinch" : "open");
     status(R, show);
   }
   function endZoom() { if (zoomOn) act("zoomend"); zoomOn = false; zoomRef = null; zoomN = 0; zoomVel = 0; }

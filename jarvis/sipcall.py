@@ -69,6 +69,13 @@ async def _say_pending(c: "Call") -> None:
         item[1] = True
 
 
+_talking = False  # 主人本人正在電話上講話（響鈴中、別人打來都不算）
+
+
+def owner_talking() -> bool:
+    return _talking
+
+
 def in_call() -> bool:
     """通話中：大腦的回答不要在電腦介面念出來（也免得跟電話搶語音合成）。"""
     return _busy.locked()
@@ -329,20 +336,36 @@ _PHRASES = {
     "hello": ("Yes, sir?", "在，老闆。"), "again": ("Sorry sir, yes or no?", "抱歉，要還是不要？"),
     "there": ("Are you still there, sir?", "老闆，還在嗎？"), "bye": ("Very good, sir. Goodbye.", "好的，老闆，先掛了。"),
     "lost": ("I can't hear you, sir. I'll hang up for now.", "沒聽到您的聲音，我先掛了，老闆。"),
+    "rbk": ("Rebekah here, sir.", "我是 Rebekah，請說。"), "jvs": ("Jarvis here, sir.", "我是 Jarvis，請說。"),
 }
+# 電話上換人：「換 Rebekah」「叫 Rebekah 聽電話」「switch to Jarvis」這種短句，直接換，不經過大腦
+_RBK = r"r[eu][bp]e[ck]{1,2}ah?|rebeca|[瑞蕾麗雷莉睿芮日][貝蓓北倍背][卡嘉佳]"
+_JVS = r"jarvis|charvis|darvis|[加佳嘉假甲家查賈贾價][維为维微威衛為偉伟][斯絲丝司思死士]"
+_SW = (r"^(?:(?:你|幫我|請你?|那|好|ok|okay|please|can you|could you|i want to|let me)[\s,，]*)*"
+       r"(?:(?:換回?成?|切換?回?[到成]?|轉給|叫|請|找|讓|給我|我要(?:跟|找)?|跟|switch(?: over| back)? to|talk to|speak (?:to|with)|put|get|give me|change (?:back )?to)\s*)?"
+       r"(?:%s)\s*(?:來|出來|回來)?(?:聽|停|接|講|說|回答)?(?:一下)?(?:電話|on the phone|on the line|on)?\s*(?:好了|吧|好嗎|please)?[\s。.!！?？,，]*$")
+SWITCH = {"rebekah": re.compile(_SW % _RBK, re.I), "jarvis": re.compile(_SW % _JVS, re.I)}
 
 
-async def _phrase(name: str) -> tuple[Path, float, str]:
+def switch_to(heard: str) -> str:
+    """這句話是不是只是要換人講：回 rebekah／jarvis，不是就回空字串。"""
+    t = heard.strip()
+    if len(t) > 45:
+        return ""
+    return next((who for who, rx in SWITCH.items() if rx.match(t)), "")
+
+
+async def _phrase(name: str, who: str = "jarvis") -> tuple[Path, float, str]:
     """回傳 (檔案, 秒數, 文字)。換了聲音或語言會重新合成。"""
     import hashlib
 
     from . import localvoice
 
     text = _p(*_PHRASES[name])
-    sig = hashlib.sha1(f"{text}|{localvoice.voice_prefs()['jarvis']}|{settings.voice_speed}|{settings.voice_zh_blend}".encode()).hexdigest()[:12]
+    sig = hashlib.sha1(f"{text}|{who}|{localvoice.voice_prefs()[who]}|{settings.voice_speed}|{settings.voice_zh_blend}".encode()).hexdigest()[:12]
     p = DIR / f"ph_{name}_{sig}.wav"
     if not p.exists():
-        wav, _ = _to_call_wav(await localvoice.tts(text, who="jarvis", edge=""))
+        wav, _ = _to_call_wav(await localvoice.tts(text, who=who, edge=""))
         for old in DIR.glob(f"ph_{name}_*.wav"):
             if time.time() - old.stat().st_mtime > 30 * 86400:
                 old.unlink(missing_ok=True)
@@ -378,6 +401,7 @@ class _Speaker:
     def feed(self, text: str, done: bool) -> None:
         if self.cut or "[[" in text:  # [[…]] 是給系統看的標記
             return
+        self.c.voice = "jarvis"  # 邊寫邊講的只有 Jarvis（Rebekah 把事情轉給他時，聲音也要換回來）
         parts = _sentences(text)
         for p in (parts if done else parts[:-1])[self.n:]:
             self.n += 1
@@ -489,7 +513,7 @@ class Call:
         if not text.strip():
             return None
         t0 = time.monotonic()
-        wav, sec = _to_call_wav(await localvoice.tts(text, who="jarvis", edge=""))
+        wav, sec = _to_call_wav(await localvoice.tts(text, who=getattr(self, "voice", "jarvis"), edge=""))
         log.info("sip: 合成 %.1f 秒（%d 字）", time.monotonic() - t0, len(text))
         self._n += 1
         p = DIR / f"say{self._n % 8}.wav"
@@ -695,7 +719,7 @@ async def _filler(c: Call, t0: float) -> None:
     await asyncio.sleep(1.3)
     if not c.closed.is_set():
         c._ack_i = getattr(c, "_ack_i", -1) + 1
-        pre = await _phrase(f"ack{c._ack_i % 2}")
+        pre = await _phrase(f"ack{c._ack_i % 2}", getattr(c, "voice", "jarvis"))
         c._filling = True
         try:
             if await c.say(pre=pre):
@@ -745,6 +769,7 @@ async def _wait_brain(c: Call, job: asyncio.Task, filler: asyncio.Task, sp: _Spe
                 if c.closed.is_set():
                     break
                 if attempt == 0:
+                    c.voice = "jarvis"  # 確認卡片都是 Jarvis 在問
                     await c.say_long(broker.spoken.get(rid, ""))  # 一句一句合成：選項多的卡片整段合成要等十幾秒
                 else:
                     await c.say(pre=await _phrase("again"))
@@ -765,6 +790,8 @@ async def _converse(c: Call, first) -> str:
     """接通後：先講 first，然後一來一回直到掛斷。"""
     from .agent import OWNER_KEY, brain, stream_to
 
+    global _talking
+    _talking = True
     brain.phone_open(OWNER_KEY)
     watcher = asyncio.create_task(c.wait_event({"__never__"}, MAX_CALL))
     try:
@@ -772,6 +799,8 @@ async def _converse(c: Call, first) -> str:
         await c.say(pre=first)
         misses, t_end = 0, time.monotonic() + MAX_CALL
         again = ""  # 主人分兩段講完的話：合起來重問，不用再聽一次
+        partner = c.voice = "jarvis"  # 現在跟誰講：說「換 Rebekah」「叫 Jarvis 聽」就換，聲音跟著換
+        from . import gem
         while not c.closed.is_set() and time.monotonic() < t_end:
             heard, again = again or await c.listen(), ""
             if c.closed.is_set():
@@ -781,15 +810,22 @@ async def _converse(c: Call, first) -> str:
             if not heard:
                 misses += 1
                 if misses >= 2:
-                    await c.say(pre=await _phrase("lost"))
+                    await c.say(pre=await _phrase("lost", c.voice))
                     break
-                await c.say(pre=await _phrase("there"))
+                await c.say(pre=await _phrase("there", c.voice))
                 continue
             misses = 0
             if BYE.search(heard) and len(heard) <= 80:  # 句尾是道別：直接掛，不經過大腦
-                await c.say(pre=await _phrase("bye"))
+                await c.say(pre=await _phrase("bye", c.voice))
                 c.said_bye = True
                 break
+            who = switch_to(heard.split("（主人分兩段")[0])
+            if who:  # 只是要換人：直接換，用那個人的聲音應一聲
+                partner = c.voice = who
+                log.info("sip: 換成 %s", who)
+                await c.say(pre=await _phrase("rbk" if who == "rebekah" else "jvs", who))
+                continue
+            c.voice = partner
             t0 = time.monotonic()
             filler = asyncio.create_task(_filler(c, t0))  # 大腦想太久：先「嗯」一聲，主人才知道有聽到
             # 說明放在「\n\n（主人正在用語音」後面：router 不把它算進句子（不會因為「電話」兩字就換大模型）
@@ -799,7 +835,7 @@ async def _converse(c: Call, first) -> str:
             sp = _Speaker(c, t0, before=lambda f=filler: _settle(c, f),
                           ready=lambda f=filler: None if getattr(c, "_filling", False) else f.cancel())
             mark = stream_to.set(sp.feed)  # 只有這一輪的 task 看得到
-            job = asyncio.create_task(brain.ask(OWNER_KEY, f"{heard}\n\n（主人正在用語音通話跟你講話：這是網路電話。）" + voice_hint(), role="voice"))
+            job = asyncio.create_task(brain.ask(OWNER_KEY, (gem.MARK if partner == "rebekah" else "") + f"{heard}\n\n（主人正在用語音通話跟你講話：這是網路電話。）" + voice_hint(), role="voice"))
             stream_to.reset(mark)
             try:
                 reply = await _wait_brain(c, job, filler, sp)
@@ -814,19 +850,24 @@ async def _converse(c: Call, first) -> str:
                     if j and not j.done():
                         j.cancel()
                 again = f"{heard.split('（主人分兩段')[0].strip()} {e.more}"
-                if answered:
+                if switch_to(e.more):  # 後半句是「換 Rebekah」：前半句不重問了
+                    again = e.more
+                elif answered:
                     again += "（主人分兩段講，這才是完整的一句。你剛才只聽到前半就回答了，那段回答他沒聽到：照完整的話重新處理，做錯的要改回來。）"
                 log.info("sip: 合併成一句重問 → %s", again[:60])
                 continue
             log.info("sip: 大腦 %.1f 秒", time.monotonic() - t0)
+            partner = brain.last_who.get(OWNER_KEY, "jarvis")  # 誰回答的，下一句就接著跟誰講
             await sp.idle()
-            if not sp.texts:  # 沒有邊寫邊講（Rebekah 回答的、或沒有串流）：照舊整則念
+            if not sp.texts:
+                c.voice = partner  # 沒有邊寫邊講（Rebekah 回答的、或沒有串流）：照舊整則念
                 await _settle(c, filler)
                 await c.say_long(reply)
             if not sp.cut:  # 主人沒在講話：這段期間發生的事（工作做完…）接著說
                 await _say_pending(c)
         return "通話結束。\n" + "\n".join(c.lines[-30:])
     finally:
+        _talking = False
         watcher.cancel()
         brain.phone_close()
 
