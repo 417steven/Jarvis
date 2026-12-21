@@ -260,6 +260,7 @@ JARVIS can list and drive tmux, Claude Code sessions and GPUs on other hosts ove
 | Variable | Example | Meaning |
 |---|---|---|
 | `SESSION_HOSTS` | `local,server1,server2` | Hosts to watch. `local` is the JARVIS machine |
+| `SHARED_HOME_HOSTS` | `server1,server2` | Which of them share one home folder (NAS). Uploads are stored once, tokens are counted once |
 | `GPU_HOSTS` | `local,server1` | Hosts in the GPU panel. `Label=host` sets a display name |
 | `DISK_HOSTS` | `NUC=nuc` | Hosts shown only with online status and free disk space |
 | `WINDOWS_HOSTS` | `mypc` | Which of them run Windows |
@@ -310,7 +311,13 @@ If a secret does get pushed, revoke it at the provider first. Removing it from g
 
 ## 11. Update, back up, troubleshoot
 
-**Update:** `git pull`, `pip install -r requirements.txt`, then restart. Files under `jarvis/ui/` need only a page refresh.
+**Update:** run `./scripts/update.sh`. It pulls the latest version, installs new packages and restarts JARVIS. `--check` only looks. The same from the UI or Telegram: `/update`, then `/update now`.
+
+- `.env`, `data/` and `models/` are not touched. Files you changed are backed up to `data/update-backup-*/` and merged where possible; your edited skills are kept as they are. If the new version does not compile, everything is put back.
+- Upgrading from 1.0, which does not have the script yet: `git pull`, `pip install -r requirements.txt`, then restart.
+- Not a git clone: download `JARVIS-update-*.tar.gz` from Releases, unpack it, and run `bash <unpacked folder>/scripts/update.sh <your jarvis folder>`.
+- Windows desktop app: download `JARVIS-desktop-update.zip` from Releases on that PC, unpack it, and run `update_desktop.bat`.
+- Files under `jarvis/ui/` need only a page refresh.
 
 **Back up or move:** copy `.env` and `data/`. Together they are the whole state. Stop JARVIS first.
 

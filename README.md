@@ -15,6 +15,7 @@
 - **兩位助理**：Jarvis（Claude）和 Rebekah（Gemini，選配），各有自己的聲音
 - **行事曆、Gmail、待辦、提醒**：改行程、回信這類動作會先跳確認卡片
 - **遠端工作**：列出各台主機的 tmux、Claude Code session、GPU 使用；session 做完、問問題、等確認時通知你
+- **直接跟 session 對話**：點一下就跳出對話視窗，用打的或按住說話；也能新增 session、看 git worktree 的改動、照專案整理
 - **打電話給你**：免費的網路電話（SIP／Linphone），可以自訂「什麼事發生就打給我」和勿擾時段
 - **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增
 - **長期記憶**：記住你的偏好、人和進行中的事，重開機後接續
@@ -47,6 +48,22 @@ python -m jarvis.main
 只想先看介面長什麼樣：先用上面的網址進去一次，再開 `http://127.0.0.1:8787/ui?demo`，會用假資料，不需要其他金鑰。
 
 要讓它一直跑：`./scripts/start.sh`（在 tmux 裡啟動，掛掉會自己重啟）。
+
+## 更新
+
+```bash
+cd jarvis && ./scripts/update.sh
+```
+
+它會從 GitHub 抓最新版、裝新套件、重啟 JARVIS。`.env`、`data/`（記憶、授權、紀錄）和語音模型都不會動；
+你改過的檔案會先備份，能合併的自動合併，出錯會還原成原本的版本。
+
+- 也可以在介面或 Telegram 輸入 `/update` 看有沒有新版，`/update now` 直接更新
+- **第一次從 1.0 升級**：那一版還沒有這個指令，先 `git pull`，再 `pip install -r requirements.txt`，然後重啟，之後就能用上面的方式
+- 不是用 `git clone` 裝的：到 Releases 下載 `JARVIS-update-*.tar.gz`，解壓縮後執行 `bash <那個資料夾>/scripts/update.sh <你的 jarvis 資料夾>`
+- Windows 桌面程式要在那台電腦另外更新：到 Releases 下載 `JARVIS-desktop-update.zip`，解壓縮後點兩下 `update_desktop.bat`
+
+每一版改了什麼：[CHANGELOG.md](CHANGELOG.md)
 
 ## 設定
 
@@ -84,7 +101,7 @@ jarvis/            主程式
   localvoice.py    本地語音辨識與合成
   session_alerts.py、live.py、sessions.py   監看和操作 Claude Code session
 desktop/           Windows 桌面 App、家用電腦操控小程式
-scripts/           啟動、登入、下載模型
+scripts/           啟動、更新、登入、下載模型
 data/              執行時的私人資料（不進版本控制，只有 skills/ 例外）
 models/            語音模型（不進版本控制）
 ```

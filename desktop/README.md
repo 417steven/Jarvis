@@ -34,6 +34,10 @@ JARVIS 啟動時 log 會印出 `介面也開在 http://100.96.x.x:8787/ui`，這
   SSH 目標填 `user@100.x.x.x`，但要先設定金鑰登入（PowerShell 跑 `ssh-keygen`，
   把 `id_ed25519.pub` 的內容加到 server 的 `~/.ssh/authorized_keys`，這一步不需要 sudo）
 
+## 更新
+把新版的 `desktop` 資料夾（或 Releases 的 `JARVIS-desktop-update.zip`）放到這台電腦，點兩下 `update_desktop.bat`：
+會從 JARVIS 捷徑找到正在用的那份換掉，舊檔留在同一個資料夾，設定不變。打包成 exe 的要重新執行 `build_windows.bat`。
+
 ## 行為
 - 全域快捷鍵（Windows）：在任何視窗按住 Alt+J（Jarvis）／Alt+K（Rebekah）講話，放開送出，Esc 取消。JARVIS 視窗要開著（可以縮到最小）
 - 桌面手勢（✋PC）：伸食指＋中指往右揮 = 上一頁、往左揮 = 下一頁（游標底下的視窗，瀏覽器和檔案總管都可以）
