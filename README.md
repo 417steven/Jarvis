@@ -27,9 +27,11 @@
 
 - Linux 或 WSL2，Python 3.11 以上，`ffmpeg`、`tmux`
 - [Claude Code CLI](https://claude.com/claude-code)，並且已經登入（JARVIS 的大腦是 Claude Agent SDK）
-- 選配：`baresip`（網路電話）、Chrome／Chromium（背景瀏覽器）、各服務的金鑰（見 `.env.example`）
+- 選配：`baresip`（網路電話，要放在指定的資料夾，見 SETUP.md）、Chrome／Chromium（背景瀏覽器）、各服務的金鑰（見 `.env.example`）
 
 ## 安裝
+
+從零開始的完整步驟（遠端主機、手機、常駐執行、疑難排解）寫在 [SETUP.md](SETUP.md)（英文）。最短的版本：
 
 ```bash
 git clone <這個 repo> jarvis && cd jarvis
@@ -42,7 +44,7 @@ python -m jarvis.main
 ```
 
 啟動後開 `http://127.0.0.1:8787/ui?token=<你的 UI_TOKEN>`。
-只想先看介面長什麼樣：在網址後面加 `&demo`，會用假資料，不需要任何金鑰。
+只想先看介面長什麼樣：先用上面的網址進去一次，再開 `http://127.0.0.1:8787/ui?demo`，會用假資料，不需要其他金鑰。
 
 要讓它一直跑：`./scripts/start.sh`（在 tmux 裡啟動，掛掉會自己重啟）。
 
@@ -57,6 +59,7 @@ python -m jarvis.main
 | Rebekah | `GEMINI_API_KEY` | |
 | Spotify | `SPOTIFY_CLIENT_ID`、`SPOTIFY_CLIENT_SECRET` | `python scripts/spotify_login.py` |
 | 網路電話 | `SIP_USER`、`SIP_PASS`、`SIP_OWNER` | 手機裝 Linphone，登入 `SIP_OWNER` 那個帳號 |
+| 另一個大腦（LiteLLM 閘道） | `LITELLM_BASE_URL`、`LITELLM_API_KEY`、`LITELLM_MODEL` | 模型選單會多一個 QWEN |
 | 地圖 | `GOOGLE_MAPS_API_KEY`、`MAPS_HOME` | |
 | 遠端主機 | `SESSION_HOSTS`、`GPU_HOSTS` | 每台都要能 `ssh <名稱>` 免密碼登入 |
 
