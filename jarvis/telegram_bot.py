@@ -197,8 +197,19 @@ async def on_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text("已取消。已經做完的動作（寄出的信、撥出的電話）收不回來。" if n else "現在沒有正在處理的訊息。")
 
 
+async def on_slash(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    """/skills 列出全部；/<skill 指令> 內容＝手動啟用那個 skill。"""
+    from . import skills
+
+    text = (update.message.text or "").strip()
+    if skills.slash(text)[0]:
+        await _run_brain(update, ctx, text)
+    else:
+        await update.message.reply_text(skills.menu())
+
+
 async def on_model(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
-    """/model 看目前設定；/model auto|haiku|sonnet|opus 切換。"""
+    """/model 看目前設定；/model auto|haiku|sonnet|opus|qwen 切換。"""
     from . import router
 
     arg = " ".join(ctx.args or []).strip()
@@ -210,7 +221,7 @@ async def on_model(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
             return
     m = router.mode()
     now = "自動分流（簡短問答用 Haiku，其餘用 " + router.label(router.default_model()) + "）" if m == "auto" else router.label(router.MODELS[m])
-    await update.message.reply_text(f"🧠 大腦模型：{now}\n切換：/model auto｜haiku｜sonnet｜opus")
+    await update.message.reply_text(f"🧠 大腦模型：{now}\n切換：/model {'｜'.join(router.MODES)}")
 
 
 async def on_app(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
@@ -244,6 +255,7 @@ def build_app() -> Application:
     app.add_handler(CommandHandler("model", on_model, filters=OWNER))
     app.add_handler(CommandHandler("app", on_app, filters=OWNER))
     app.add_handler(MessageHandler(OWNER & filters.TEXT & ~filters.COMMAND, on_text, block=False))
+    app.add_handler(MessageHandler(OWNER & filters.COMMAND, on_slash, block=False))  # 上面沒接走的：/skills、/music 這種手動叫 skill
     app.add_handler(MessageHandler(OWNER & (filters.VOICE | filters.AUDIO), on_voice, block=False))
     app.add_handler(MessageHandler(OWNER & (filters.PHOTO | filters.Document.ALL), on_file, block=False))
     app.add_handler(CallbackQueryHandler(on_button, block=False))

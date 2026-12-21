@@ -2,6 +2,7 @@
 
 - 一個 skill 一個檔：data/skills/<名稱>.md。上一版和刪掉的留在 data/skills/.old/，可還原。
 - 省 token：用關鍵字比對主人這句話。對得準才帶步驟；只沾到邊就只給名稱和說明；同一段對話同一版只帶一次。
+- 主人打「/指令 內容」（標頭的「指令：」，或 skill 名稱）＝手動啟用，不看關鍵字。見 slash()。
 - 標頭有「套用：每次」的不看關鍵字：步驟放進系統提示，說明當成每句話最後的提醒（例：「簡短說話」）。
 - 安全：只有主人發起的回合能改；含密碼、金鑰、個資不收；這回合讀過外部內容的，要主人按同意才存。
 """
@@ -70,8 +71,10 @@ def _parse(p: Path) -> dict:
     head, _, body = text.partition("\n---\n")
     desc = re.search(r"^說明：(.*)$", head, re.M)
     kw = re.search(r"^關鍵字：(.*)$", head, re.M)
+    cmd = re.search(r"^指令：/?([\w-]+)\s*$", head, re.M)
     return {"name": p.stem, "description": desc.group(1).strip() if desc else "",
             "keywords": [k.strip() for k in re.split(r"[,，、]", kw.group(1)) if k.strip()] if kw else [],
+            "cmd": cmd.group(1).lower() if cmd else "",
             "always": bool(re.search(r"^套用：每次\s*$", head, re.M)),
             "steps": body.strip(), "ver": hashlib.sha1(text.encode()).hexdigest()[:8]}
 
@@ -113,7 +116,7 @@ def _used(name: str) -> None:
 
 def listing() -> list[dict]:
     st = _stats()
-    return [{"name": s["name"], "description": s["description"], "used": st.get(s["name"], {}).get("n", 0),
+    return [{"name": s["name"], "cmd": "/" + (s["cmd"] or s["name"]), "description": s["description"], "used": st.get(s["name"], {}).get("n", 0),
              "last": st.get(s["name"], {}).get("last", "沒用過")} for s in all_skills()]
 
 
@@ -151,13 +154,14 @@ def write(s: dict) -> dict:
     DIR.mkdir(parents=True, exist_ok=True)
     p, old = DIR / f"{s['name']}.md", _old(s["name"])
     existed = p.exists()
-    always = s.get("always", existed and _parse(p)["always"])  # 更新時保留原本的設定
+    was = _parse(p) if existed else {}
+    always, cmd = s.get("always", was.get("always")), was.get("cmd")  # 更新時保留原本的設定
     if existed:
         old.parent.mkdir(exist_ok=True)
         old.write_bytes(p.read_bytes())
     tmp = p.with_suffix(".tmp")
     tmp.write_text(f"# {s['name']}\n說明：{s['description']}\n關鍵字：{'、'.join(s['keywords'])}\n"
-                   + ("套用：每次\n" if always else "") +
+                   + (f"指令：{cmd}\n" if cmd else "") + ("套用：每次\n" if always else "") +
                    f"更新：{time.strftime('%Y-%m-%d')}\n---\n{s['steps']}\n", encoding="utf-8")
     tmp.replace(p)
     return {"name": s["name"], "status": "updated" if existed else "created"}
@@ -269,6 +273,50 @@ def match(text: str) -> list[tuple[bool, dict]]:
             got.append((strong, sum(map(len, hits)), s))
     got.sort(key=lambda x: (-x[0], -x[1]))
     return [(strong, s) for strong, _, s in got]
+
+
+RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start"}
+
+
+def slash(text: str) -> tuple[str, str]:
+    """主人打「/指令 內容」手動啟用 skill：回傳 (skill 名稱, 後面的內容)；不是就回 ("", text)。
+    指令、完整名稱、名稱的一部分（只對到一個時）都可以；中文名稱後面不空格也可以。"""
+    t = (text or "").strip()
+    m = re.match(r"[/／]([\w\u3400-\u9fff-]+)(?=[\s：:，,]|$)[\s：:，,]*", t)
+    if not m or m.group(1).lower() in RESERVED:
+        return "", text
+    w, rest, have = m.group(1).lower(), t[m.end():].strip(), all_skills()
+    for s in have:
+        if w in (s["cmd"], s["name"].lower()):
+            return s["name"], rest
+    for s in sorted(have, key=lambda s: -len(s["name"])):
+        if w.startswith(s["name"].lower()):
+            return s["name"], (t[1 + len(s["name"]):]).strip()
+    part = [s for s in have if (w in s["name"].lower() if _CJK.search(w) else len(w) >= 2 and s["cmd"].startswith(w))]
+    return (part[0]["name"], rest) if len(part) == 1 else ("", text)
+
+
+NO_TEXT = "（主人只打了 skill 的指令，沒有寫內容：直接照步驟開始；真的缺必要資訊才問一句。）"
+
+
+def manual(name: str, seen: dict[str, str]) -> tuple[str, dict[str, str]]:
+    """手動啟用：一定照這個 skill 做。同一段對話已經給過同一版步驟就不重帶。"""
+    s = next((x for x in all_skills() if x["name"] == name), None)
+    if not s:
+        return "", dict(seen)
+    _used(name)
+    old = s["always"] or seen.get(name) == s["ver"]
+    return (f"（主人手動啟用 skill「{name}」，這句話一定照它做" + ("，步驟前面給過了" if old else f"：{s['description']}\n{s['steps']}") + "）\n\n",
+            {**seen, name: s["ver"]})
+
+
+def menu() -> str:
+    """/skills：每個 skill 的指令和會自動啟用的說法。"""
+    out = []
+    for s in all_skills():
+        when = "每句話都套用" if s["always"] else "說到「" + "」「".join(k.rstrip("!！") for k in s["keywords"][:4]) + "」等"
+        out.append(f"/{s['cmd'] or s['name']}　{s['name']}\n　自動：{when}")
+    return "📘 Skills（打「/指令 內容」手動啟用，中文名稱也可以）\n" + "\n".join(out)
 
 
 def _force(hits: list, name: str) -> list:

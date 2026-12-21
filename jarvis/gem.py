@@ -111,7 +111,7 @@ async def _race(body: dict, key: str) -> httpx.Response:
                 raise RuntimeError(err)
 
 
-async def ask(q: str, chat: bool = False, context: str = "", unsure: str = "") -> tuple[str, str]:
+async def ask(q: str, chat: bool = False, context: str = "", unsure: str = "", skill: str = "") -> tuple[str, str]:
     """回傳 (回答, 錯誤)。chat=True：帶 Rebekah 的身分和最近的對話。"""
     global _hist_t
     key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -132,7 +132,7 @@ async def ask(q: str, chat: bool = False, context: str = "", unsure: str = "") -
         if pj:
             sysp += "\n\n" + pj.replace("，要更新用 project_status；主人要你叫某個 session 做事或轉達，還是照樣用 send_to_claude_session",
                                              "；要最新的、或要叫 session 做事就轉給 Jarvis")
-        sk, used = skills.for_rebekah(q, skills.REHEAR if unsure else "")
+        sk, used = skills.for_rebekah(q, skill or (skills.REHEAR if unsure else ""))
         if sk:  # 跟 Jarvis 共用的 skill
             sysp += "\n\n" + sk
         if unsure:
