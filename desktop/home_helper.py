@@ -351,7 +351,15 @@ class Helper:
         self.ip = ""
         self.srv: ThreadingHTTPServer | None = None
         self.worker = Worker(self)
+        try:  # 工作列用自己的圖示，不要跟其他 Python 程式併在一起
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JARVIS.Control")
+        except Exception:  # noqa: BLE001
+            pass
         self.root = tk.Tk()
+        try:
+            self.root.iconbitmap(default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "jarvis_control.ico"))
+        except Exception:  # noqa: BLE001  圖示檔不在就用預設的
+            pass
         self.root.title("JARVIS 操控")
         self.root.attributes("-topmost", True)
         self.root.resizable(False, False)

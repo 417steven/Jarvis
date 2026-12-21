@@ -7,7 +7,7 @@ where python >nul 2>nul || (echo 找不到 Python：請先到 https://www.python
 python -m venv .venv-build || goto :err
 call .venv-build\Scripts\activate.bat
 pip install -r requirements.txt pyinstaller || goto :err
-pyinstaller --noconfirm --onefile --windowed --name JarvisDesktop jarvis_desktop.py || goto :err
+pyinstaller --noconfirm --onefile --windowed --name JarvisDesktop --icon jarvis.ico --add-data "jarvis.ico;." jarvis_desktop.py || goto :err
 echo.
 echo 完成：dist\JarvisDesktop.exe（可以複製到桌面或釘選到工作列）
 pause

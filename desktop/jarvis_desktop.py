@@ -449,6 +449,12 @@ INJECT_JS = r"""
 """
 
 
+def icon_path() -> str | None:
+    """視窗圖示（橘色粒子球）；打包成 exe 時在解壓出來的資料夾裡。"""
+    p = Path(getattr(sys, "_MEIPASS", "") or Path(__file__).resolve().parent) / "jarvis.ico"
+    return str(p) if p.is_file() else None
+
+
 class Api:
     """開放給網頁 JavaScript 的方法（pywebview 會公開 js_api 物件上所有的公開方法）。"""
 
@@ -460,6 +466,13 @@ class Api:
 
     def open_settings(self) -> None:
         self._app.open_settings()
+
+    def fullscreen(self, toggle: bool = True) -> bool:
+        """介面左下角的全螢幕按鈕、F11：切換整個視窗的全螢幕，回傳現在是不是全螢幕。toggle=False 只問狀態。"""
+        if toggle:
+            self._app.full = not self._app.full
+            self._app.window.toggle_fullscreen()
+        return self._app.full
 
     def reconnect(self) -> None:
         """UI 的「重新整理」在連不到 JARVIS 時呼叫：用存好的設定重新連線（等於到設定頁按連線）。"""
@@ -664,6 +677,7 @@ class App:
         self._gen = 0  # 每次重新連線 +1，舊的背景檢查看到就自己結束
         self.window: webview.Window | None = None
         self.ui_url = ""
+        self.full = False  # 現在是不是全螢幕
         self.ui_ready = False  # 介面載入好了：全域快捷鍵才作用
 
     # --- 經由 Api 給網頁呼叫 ---
@@ -797,12 +811,23 @@ class App:
         self.window.events.loaded += self._on_loaded
         self.window.events.closed += self._close_tunnel
         atexit.register(self._close_tunnel)
+        opts: dict = {}
+        ico = icon_path()
+        if ico:
+            opts["icon"] = ico
+            if sys.platform == "win32":  # 不設的話，工作列會把它跟其他 Python 程式併在一起、用 Python 的圖示
+                try:
+                    import ctypes
+
+                    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JARVIS.Desktop")
+                except Exception:  # noqa: BLE001
+                    log.exception("set app id failed")
         debug = os.environ.get("JARVIS_DEBUG") == "1"  # 設成 1 會開開發者工具
         log.info("start: ready=%s debug=%s pywebview=%s", ready, debug, getattr(webview, "__version__", "?"))
         if ready:
-            webview.start(self._connect, private_mode=False, debug=debug)
+            webview.start(self._connect, private_mode=False, debug=debug, **opts)
         else:
-            webview.start(private_mode=False, debug=debug)
+            webview.start(private_mode=False, debug=debug, **opts)
 
 
 def find_jarvis(urls: str, token: str) -> str:
