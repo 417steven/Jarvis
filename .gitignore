@@ -1,0 +1,25 @@
+# 金鑰和私人資料：絕對不要提交
+.env
+.env.*
+!.env.example
+data/*
+!data/README.md
+!data/skills/
+*.pem
+*.key
+client_secret*.json
+*token*.json
+
+# 模型和執行檔（用 scripts/download_voice_models.sh 下載）
+models/*
+!models/.gitkeep
+bin/
+
+# Python
+.venv/
+.venv-*/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec

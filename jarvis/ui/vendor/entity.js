@@ -1,0 +1,428 @@
+// JARVIS 粒子本體：幾萬顆粒子在 GPU 上沿著 curl noise 流場流動（WebGL2 transform feedback）。
+// 平常聚成一團會呼吸的光（上暖下青）；在想、在講、做系統檢查時散開成一條條流動的光帶。
+// 中心永遠在 JARVIS 核心節點上，大小跟著節點網路走；3D 球體模式時跟節點一起轉（共用 SPHERE 的旋轉矩陣），
+// 所以原本所有的節點和連線都還在，只是包在粒子裡面。
+(() => {
+  const E = (window.ENTITY = { ok: false, on: false, energy: 0.1, boost: 0 });
+  const CFG = window.ENTITY_CFG || {};   // 手機版：粒子數、球的位置和角度由頁面決定
+  const N = CFG.n || Math.min(170000, Math.max(80000, Math.round((screen.width * screen.height) / 12)));
+  E.n = N;   // 實際畫幾顆（跑不動時頁面可以調小）
+  let gl, cv, bg, bctx, pU, pR, vao = [], buf = [], tfo, cur = 0, last = performance.now(), t0 = last, starImg = null, raf = 0;
+  let M2 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], yaw = 0, netR = 300, lastNet = 0;
+
+  const NOISE = `
+vec4 permute(vec4 x){return mod(((x*34.0)+1.0)*x,289.0);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g; vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+2.0*C.xxx; vec3 x3=x0-1.0+3.0*C.xxx;
+  i=mod(i,289.0);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=1.0/7.0; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z); vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy; vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0; vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y); vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x; p1*=norm.y; p2*=norm.z; p3*=norm.w;
+  vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0); m=m*m;
+  return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}`;
+
+  // 更新：位置 += 流場 + 往目標半徑拉；壽命到了在表面重生
+  const UPD = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aPos;
+layout(location=1) in vec4 aSeed;
+uniform float uT, uDt, uE;
+out vec4 vPos;
+${NOISE}
+vec3 P(vec3 q){ return vec3(snoise(q), snoise(q+vec3(31.4,7.1,-12.3)), snoise(q+vec3(-19.7,23.9,5.3))); }
+vec3 curl(vec3 p){
+  const float e=0.09;
+  vec3 x0=P(p-vec3(e,0,0)), x1=P(p+vec3(e,0,0)), y0=P(p-vec3(0,e,0)), y1=P(p+vec3(0,e,0)), z0=P(p-vec3(0,0,e)), z1=P(p+vec3(0,0,e));
+  return vec3((y1.z-y0.z)-(z1.y-z0.y), (z1.x-z0.x)-(x1.z-x0.z), (x1.y-x0.y)-(y1.x-y0.x))/(2.0*e);
+}
+float hs(float n){ return fract(sin(n)*43758.5453); }
+vec3 rdir(float s){ float u=hs(s)*2.0-1.0, a=hs(s*1.37+4.1)*6.2831853, r=sqrt(max(0.0,1.0-u*u)); return vec3(r*cos(a),u,r*sin(a)); }
+float blobR(vec3 n){ return 0.48 + 0.085*snoise(n*1.5+vec3(0.0,uT*0.12,uT*0.09)) + 0.035*snoise(n*3.1-uT*0.2); }
+void main(){
+  vec3 p = aPos.xyz;
+  float life = aPos.w - uDt*(0.035+0.07*aSeed.x)*(0.7+uE*2.6);
+  if (life <= 0.0 || dot(p,p) > 1.0) {
+    float k = hs(aSeed.z*53.1 + floor(uT*2.0));
+    if (k < uE*0.92) {
+      // 激動時：從幾十個慢慢移動的「噴口」冒出來，前後出生的粒子走同一條流線 → 一條條光帶
+      float em = floor(aSeed.z*22.0);
+      vec3 n = normalize(rdir(em*7.31+1.7) + 0.45*vec3(sin(uT*0.31+em), cos(uT*0.23+em*1.3), sin(uT*0.17+em*2.1)));
+      vec3 tg = normalize(cross(n, normalize(vec3(sin(em*3.1), 1.0, cos(em*1.7)))));   // 噴口是一條短線 → 噴出來是一片寬的光帶
+      p = n * (0.42 + 0.06*aSeed.y) + tg*(aSeed.y-0.5)*0.34 + rdir(aSeed.w*77.0+uT)*0.012;
+      life = 0.45 + 0.55*aSeed.x;
+    } else {
+      vec3 n = rdir(aSeed.z*91.7 + floor(uT*4.0)*0.618 + aSeed.w*13.0);
+      p = n * blobR(n) * (0.78 + 0.22*aSeed.y);
+      life = 0.55 + 0.45*aSeed.x;
+    }
+  }
+  float r = length(p); vec3 n = p / max(r, 1e-4);
+  // 平靜：拉回會呼吸的表面；激動：只在超出外殼時拉回來，其餘讓它順著流場走
+  // 打底（三成）：幾乎不跟流場走、均勻散在整團裡，流場掃空的地方才不會太疏
+  float fill = step(hs(aSeed.y*71.3+aSeed.w*19.1), 0.3) * (1.0 - 0.6*uE);
+  float idleT = blobR(n)*mix(0.8+0.2*aSeed.y, 0.25+0.8*sqrt(aSeed.x), fill);
+  vec3 pull = n*(idleT-r)*2.6*(1.0-uE) + n*(min(0.0, 0.64-r)*3.0 + (0.46-r)*0.18)*uE;
+  vec3 v = curl(p*mix(1.05,0.95,uE) + vec3(uT*0.04, uT*0.06, -uT*0.03));
+  v += uE*1.1*cross(vec3(0.0,1.0,0.25), p);   // 整體帶一點旋轉，光帶會被拉長、捲起來
+  p += (v*mix(0.045,0.11,uE)*(1.0-0.85*fill) + pull) * uDt;
+  vPos = vec4(p, life);
+}`;
+  const UPD_FS = `#version 300 es
+precision mediump float; out vec4 o; void main(){ o = vec4(0.0); }`;
+
+  // 畫：跟 3D 節點球一樣的旋轉和透視（F），上暖下青
+  const REN = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 aPos;
+layout(location=1) in vec4 aSeed;
+uniform mat3 uM; uniform vec2 uC, uRes; uniform float uR, uF, uS, uDpr, uT, uE, uRbk;
+out vec3 vCol; out float vA;
+${NOISE}
+void main(){
+  vec3 q = (aPos.xyz * uM) * 2.2;   // 平靜時那一團剛好包住所有節點
+  float k = uF / (uF + q.z*uR);
+  vec2 s = uC + q.xy * uR * k * uS;
+  gl_Position = vec4(s.x/uRes.x*2.0-1.0, 1.0-s.y/uRes.y*2.0, 0.0, 1.0);
+  float life = aPos.w;
+  float fade = smoothstep(0.0,0.12,life) * (1.0 - smoothstep(0.9,1.0,life));
+  gl_PointSize = max(1.0, (0.9 + aSeed.x*1.4) * k * uDpr * (0.9 + 0.2*uE));
+  // 主人要求（2026-12-20）：Jarvis 模式全橘、Rebekah 模式全紫；各用深淺兩種，看得出漩渦
+  float hsd = fract(sin(dot(aSeed, vec4(12.9898,78.233,37.719,4.581))) * 43758.5453);
+  // 逐顆混雜遠看會糊成粉灰色 → 照畫面位置分成深、淺兩股慢慢旋轉的漩渦（對稱，所以還是各半），交界處才混在一起
+  float ang = atan(q.y, q.x), rad = length(q.xy);
+  float side = sin(ang + rad*2.4 - uT*0.10 + 0.5*snoise(vec3(q.xy*1.1, uT*0.05))) + (hsd-0.5)*0.9;
+  vec3 colA = mix(vec3(1.0,0.50,0.06), vec3(0.80,0.62,1.0), uRbk), colB = mix(vec3(1.0,0.38,0.03), vec3(0.56,0.26,1.0), uRbk), spark = mix(vec3(1.0,0.66,0.25), vec3(0.93,0.89,1.0), uRbk);
+  vCol = mix(mix(colA, colB, step(side, 0.0)), spark, step(0.95, aSeed.w)*0.5);
+  vA = fade * clamp(0.55*k, 0.22, 0.85) * (0.72 + 0.35*uE);
+}`;
+  const REN_FS = `#version 300 es
+precision mediump float;
+in vec3 vCol; in float vA; out vec4 o;
+void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) discard; float a = vA*(1.0 - r*4.0); o = vec4(vCol*a, a); }`;
+
+  function sh(type, src) {
+    const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function prog(vs, fs, tf) {
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+    if (tf) gl.transformFeedbackVaryings(p, [tf], gl.SEPARATE_ATTRIBS);
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (let i = 0; i < n; i++) { const nm = gl.getActiveUniform(p, i).name; u[nm] = gl.getUniformLocation(p, nm); }
+    return { p, u };
+  }
+
+  let rbkMix = 0;
+  function init() {
+    const graph = document.getElementById("graph");
+    bg = document.createElement("canvas"); bg.id = "entityBg";
+    cv = document.createElement("canvas"); cv.id = "entity";
+    for (const c of [bg, cv]) { Object.assign(c.style, { position: "fixed", inset: "0", width: "100%", height: "100%", pointerEvents: "none", display: "none" }); graph.before(c); }
+    bctx = bg.getContext("2d");
+    gl = cv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
+    if (!gl) throw new Error("沒有 WebGL2");
+    pU = prog(UPD, UPD_FS, "vPos"); pR = prog(REN, REN_FS);
+    const pos = new Float32Array(N * 4), seed = new Float32Array(N * 4);
+    for (let i = 0; i < N; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = Math.sqrt(1 - u * u), rr = 0.4 + Math.random() * 0.1;   // 一開始就是平靜那一團（×2.2 = 包住所有節點）
+      pos.set([r * Math.cos(a) * rr, u * rr, r * Math.sin(a) * rr, Math.random()], i * 4);
+      seed.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
+    }
+    const sb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, sb); gl.bufferData(gl.ARRAY_BUFFER, seed, gl.STATIC_DRAW);
+    for (let i = 0; i < 2; i++) {
+      buf[i] = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf[i]); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_COPY);
+      vao[i] = gl.createVertexArray(); gl.bindVertexArray(vao[i]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf[i]); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, sb); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0);
+    }
+    gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    tfo = gl.createTransformFeedback();
+    addEventListener("resize", resize); resize();
+    E.ok = true;
+  }
+  function resize() {
+    const d = Math.min(2, devicePixelRatio || 1);
+    for (const c of [bg, cv]) { c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); }
+    // 星星畫一次存起來
+    starImg = document.createElement("canvas"); starImg.width = bg.width; starImg.height = bg.height;
+    const s = starImg.getContext("2d");
+    for (let i = 0; i < (innerWidth * innerHeight) / 2600; i++) {
+      const b = Math.random(); s.fillStyle = `rgba(${200 + b * 55},${215 + b * 40},255,${0.15 + b * 0.55})`;
+      const r = (b > 0.93 ? 1.6 : 0.8) * d; s.fillRect(Math.random() * starImg.width, Math.random() * starImg.height, r, r);
+    }
+  }
+
+  // 現在要多「激動」：0 = 平靜一團、1 = 全散開
+  function wantEnergy() {
+    let e = 0.1;
+    try {
+      if (typeof hudStatus !== "undefined" && ["thinking", "working", "waiting"].includes(hudStatus)) e = 0.42;
+      if (typeof speakingNow !== "undefined" && speakingNow) e = Math.max(e, 0.32 + Math.min(0.4, (typeof playLevel === "function" ? playLevel() : 0) * 2.2));
+    } catch {}
+    return Math.max(e, E.boost);
+  }
+  function geom() {   // 中心（螢幕座標）、半徑（圖的單位）、縮放、旋轉矩陣
+    if (CFG.geom) return CFG.geom();
+    let cx = innerWidth / 2, cy = innerHeight / 2, z = 1, R = netR, M = null;
+    try {
+      const core = nodeById("jarvis");
+      if (core && Number.isFinite(core.x)) {
+        const g = G.graph2ScreenCoords(core.x, core.y); cx = g.x; cy = g.y; z = G.zoom();
+        const now = performance.now();
+        if (now - lastNet > 700) {   // 2D：網路的大小 = 離核心最遠的節點
+          lastNet = now; let m = 0;
+          for (const n of data.nodes) if (Number.isFinite(n.x) && !hidden.has(n.type)) m = Math.max(m, Math.hypot(n.x - core.x, n.y - core.y));
+          netR += (Math.max(160, m) - netR) * 0.5;
+        }
+      }
+      const s = window._sph;
+      if (s && s.on && s.M) { M = s.M; R = s.R * 1.02; } else R = netR;
+    } catch {}
+    return { cx, cy, z, R, M };
+  }
+
+  function step(t, dt) {   // 用 transform feedback 在 GPU 上推進一步
+    gl.useProgram(pU.p);
+    gl.uniform1f(pU.u.uT, t); gl.uniform1f(pU.u.uDt, dt); gl.uniform1f(pU.u.uE, E.energy);
+    gl.bindVertexArray(vao[cur]);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, tfo);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, buf[1 - cur]);
+    gl.enable(gl.RASTERIZER_DISCARD);
+    gl.beginTransformFeedback(gl.POINTS); gl.drawArrays(gl.POINTS, 0, E.n); gl.endTransformFeedback();
+    gl.disable(gl.RASTERIZER_DISCARD);
+    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null);
+    gl.bindVertexArray(null);
+    cur = 1 - cur;
+  }
+  E._sim = (n, dt = 1 / 60) => { const t = (performance.now() - t0) / 1000; for (let i = 0; i < n; i++) step(t + i * dt, dt); t0 -= n * dt * 1000; };   // 測試用：快轉
+  function frame() {
+    raf = requestAnimationFrame(frame);
+    if (!E.on) return;
+    const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000; last = now;
+    E.energy += (wantEnergy() - E.energy) * Math.min(1, dt * 1.6);
+    // 呼吸：平靜時約 9 秒一次，在想／在講時變快變深
+    E._ph = (E._ph || 0) + dt / (9.0 - 3.0 * Math.min(1, E.energy));
+    E._amp = 0.07 + 0.05 * Math.min(1, E.energy);
+    const d = Math.min(2, devicePixelRatio || 1), g = geom();
+    let M = g.M;
+    if (!M) { yaw += dt * 0.06; const c = Math.cos(yaw), s = Math.sin(yaw); M = [[c, 0, s], [0, 1, 0], [-s, 0, c]]; }
+    rbkMix += ((document.documentElement.classList.contains("rbk") ? 1 : 0) - rbkMix) * Math.min(1, dt * 4);   // Rebekah 模式：橘的那一半慢慢變淡紫
+    const mx = (a, b) => Math.round(a + (b - a) * rbkMix);
+    // 背景：深藍、星星、中心一點光
+    bctx.fillStyle = "#04060d"; bctx.fillRect(0, 0, bg.width, bg.height);
+    if (starImg) bctx.drawImage(starImg, 0, 0);
+    const rp = g.R * g.z * d, gr = bctx.createRadialGradient(g.cx * d, g.cy * d, 0, g.cx * d, g.cy * d, rp * 1.25);
+    gr.addColorStop(0, `rgba(${mx(255, 170)},${mx(150, 125)},${mx(50, 255)},${0.07 + 0.06 * E.energy})`); gr.addColorStop(0.5, `rgba(${mx(255, 130)},${mx(110, 80)},${mx(20, 255)},${0.025 + 0.03 * E.energy})`); gr.addColorStop(1, "rgba(0,0,0,0)");
+    bctx.fillStyle = gr; bctx.fillRect(0, 0, bg.width, bg.height);
+    // 粒子
+    gl.viewport(0, 0, cv.width, cv.height);
+    step(t, dt);
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // 蓋上去而不是相加：橘加紫會變粉白
+    gl.useProgram(pR.p);
+    gl.uniformMatrix3fv(pR.u.uM, false, [...M[0], ...M[1], ...M[2]]);
+    gl.uniform2f(pR.u.uC, g.cx * d, g.cy * d); gl.uniform2f(pR.u.uRes, cv.width, cv.height);
+    gl.uniform1f(pR.u.uR, g.R * E.breathAt()); gl.uniform1f(pR.u.uF, 700); gl.uniform1f(pR.u.uS, g.z * d); gl.uniform1f(pR.u.uDpr, d);
+    gl.uniform1f(pR.u.uT, t); gl.uniform1f(pR.u.uE, E.energy); gl.uniform1f(pR.u.uRbk, rbkMix);
+    gl.bindVertexArray(vao[cur]); gl.drawArrays(gl.POINTS, 0, E.n);
+    gl.bindVertexArray(null);
+  }
+
+  // 呼吸波形：-1～1，吸氣快、吐氣慢
+  const wave = (ph) => { const x = ph - Math.floor(ph); const v = x < 0.42 ? 0.5 - 0.5 * Math.cos(Math.PI * x / 0.42) : 0.5 + 0.5 * Math.cos(Math.PI * (x - 0.42) / 0.58); return v * 2 - 1; };
+  // 粒子團的大小：跟著網路中段一起脹縮
+  E.breathAt = () => 1 + (E._amp || 0.04) * wave((E._ph || 0) - 0.3);
+  // 一條連線的伸縮比例：dep = 第幾層（越外面越晚吸氣，一波一波往外傳）；h = 每條線自己一點點不同步，看起來比較像活的
+  E.linkAt = (dep = 1, h = 0.5) => {
+    const ph = E._ph || 0;
+    return 1 + (0.28 + 0.17 * Math.min(1, E.energy)) * wave(ph - dep * 0.16 - h * 0.08) + 0.04 * Math.sin(ph * 7.0 + h * 40.0);   // 平常 ±28%，在想／在講 ±45%
+  };
+  E.set = (on) => {
+    if (on && !E.ok) { try { init(); } catch (e) { console.error("entity", e); E.ok = false; return false; } }
+    E.on = !!on && E.ok;
+    for (const c of [bg, cv]) if (c) c.style.display = E.on ? "block" : "none";
+    if (E.on && !raf) { last = performance.now(); frame(); }
+    return E.on;
+  };
+
+  // ---------- 系統檢查：粒子全散開、清單一項一項出現，最後「All clear.」；字都是粒子化消失 ----------
+  let ckBusy = false;
+  function ui() {
+    if (document.getElementById("sysck")) return;
+    const st = document.createElement("style");
+    st.textContent = `#sysck{position:fixed;z-index:25;width:230px;font:11px/1.55 var(--mono, monospace);color:#cfe9ef;pointer-events:none;opacity:0;transition:opacity .3s;
+      transform-origin:0 0;user-select:none;touch-action:none}
+      #sysck.on{opacity:1;pointer-events:auto;cursor:move}#sysck.adj{outline:1px dashed rgba(var(--ac),.45);outline-offset:6px}#sysck h4{margin:0 0 1px;font:700 12px var(--scifi, monospace);letter-spacing:.18em;color:var(--hot);text-shadow:0 0 8px rgba(var(--ac),.6)}
+      #sysck .sub{color:#7f98a6;margin-bottom:6px}
+      #sysck .it{display:flex;gap:7px;opacity:0;transform:translateX(-10px);filter:blur(3px);transition:opacity .35s,transform .35s,filter .35s;white-space:nowrap;overflow:hidden}
+      #sysck .it.in{opacity:1;transform:none;filter:none}#sysck .ic{width:12px;text-align:center;font-weight:700}
+      #sysck .ok .ic{color:#5fe3d2}#sysck .warn .ic{color:#f5c04a}#sysck .fail .ic{color:#ff5c5c}#sysck .skip{opacity:.45!important}
+      #sysck .dt{color:#7f98a6;overflow:hidden;text-overflow:ellipsis}
+      #sysCap{position:fixed;z-index:25;transform:translate(-50%,0);font-weight:700;font-family:var(--scifi, monospace);letter-spacing:.2em;color:var(--ac2);white-space:nowrap;
+      text-shadow:0 0 8px rgba(var(--acc),.9),0 0 22px rgba(var(--acb),.55);pointer-events:none;opacity:0;transition:opacity .6s;user-select:none;touch-action:none}
+      #sysCap.on{opacity:1;pointer-events:auto;cursor:move}#sysCap.adj{outline:1px dashed rgba(var(--ac),.5);outline-offset:6px}`;
+    document.head.append(st);
+    const p = document.createElement("div"); p.id = "sysck"; document.body.append(p);
+    const c = document.createElement("div"); c.id = "sysCap"; c.title = "拖曳＝調位置，滾輪＝調大小（會記住）"; document.body.append(c);
+    capCtl(c); listCtl(p); p.title = "拖曳＝調位置，滾輪＝調大小（會記住）";
+  }
+  // 字粒子化：把元素裡的每段字照原本的位置、顏色畫到畫布上取樣，變成一顆顆粒子往上飄散、淡出
+  function dissolve(els, spread = 500) {
+    const d = Math.min(2, devicePixelRatio || 1), leaves = [];
+    for (const el of els) for (const n of [el, ...el.querySelectorAll("*")]) {
+      const txt = [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join("").trim();
+      if (!txt) continue;
+      const r = n.getBoundingClientRect(); if (!r.width) continue;
+      const cs = getComputedStyle(n); leaves.push({ txt, r, cs });
+    }
+    if (!leaves.length) { els.forEach((e) => e.classList.remove("on")); return; }
+    let L = Infinity, T = Infinity, Rr = -Infinity, B = -Infinity;
+    for (const { r } of leaves) { L = Math.min(L, r.left); T = Math.min(T, r.top); Rr = Math.max(Rr, r.right); B = Math.max(B, r.bottom); }
+    L -= 6; T -= 6; const w = Math.ceil(Rr - L + 12), h = Math.ceil(B - T + 12);
+    const off = document.createElement("canvas"); off.width = w * d; off.height = h * d;
+    const o = off.getContext("2d"); o.scale(d, d); o.textBaseline = "middle";
+    for (const { txt, r, cs } of leaves) {
+      o.font = cs.font; o.fillStyle = cs.color; if ("letterSpacing" in o) o.letterSpacing = cs.letterSpacing;
+      o.save(); o.beginPath(); o.rect(r.left - L, r.top - T, r.width + 2, r.height); o.clip();
+      o.fillText(txt, r.left - L + parseFloat(cs.paddingLeft || 0), r.top - T + r.height / 2); o.restore();
+    }
+    const img = o.getImageData(0, 0, off.width, off.height).data, P = [], step = Math.max(1, Math.round(d * 1.1));
+    for (let y = 0; y < off.height; y += step) for (let x = 0; x < off.width; x += step) {
+      const k = (y * off.width + x) * 4; if (img[k + 3] < 100) continue;
+      P.push({ x: L + x / d, y: T + y / d, c: [img[k], img[k + 1], img[k + 2]], vx: (Math.random() - 0.5) * 0.6, vy: -0.2 - Math.random() * 0.7, life: 1,
+        dl: Math.random() * 300 + (x / off.width) * spread * 0.6 + (y / off.height) * spread * 0.4, s: 0.8 + Math.random() * 1.2 });
+    }
+    const c = document.createElement("canvas"); c.width = innerWidth * d; c.height = innerHeight * d;
+    Object.assign(c.style, { position: "fixed", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: 26 });
+    document.body.append(c); const x = c.getContext("2d"); x.scale(d, d);
+    for (const e of els) { e.style.transition = "none"; e.style.opacity = "0"; e.classList.remove("on"); setTimeout(() => { e.style.transition = ""; e.style.opacity = ""; }, 60); }
+    const t0 = performance.now(); let lt = t0;
+    (function tick(now) {
+      const dt = Math.min(50, now - lt) / 16.7, el2 = now - t0; lt = now;
+      x.clearRect(0, 0, innerWidth, innerHeight); x.globalCompositeOperation = "lighter"; let alive = 0;
+      for (const p of P) {
+        if (el2 >= p.dl) { p.vx += (Math.random() - 0.5) * 0.12 * dt; p.vy -= 0.012 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= 0.012 * dt; }
+        if (p.life <= 0) continue; alive++;
+        x.fillStyle = `rgba(${p.c[0]},${p.c[1]},${p.c[2]},${p.life * 0.9})`; x.fillRect(p.x, p.y, p.s, p.s);
+      }
+      if (alive && el2 < 7000) requestAnimationFrame(tick); else c.remove();
+    })(t0);
+  }
+  // 「All clear.」的位置和大小：上下拖曳調高度、滾輪調大小，記在 localStorage
+  // 位置記成「視窗的百分比」，不跟關係圖的縮放、移動走（以前照圖的大小算，每次出現的地方都不一樣）；沒調過＝圓環正下方
+  const CAPK = "jarvis_cap2";
+  let cap = { x: null, y: null, fs: 17 }, capTimer = 0, capDue = 0;
+  try { cap.fs = JSON.parse(localStorage.getItem("jarvis_cap") || "{}").fs || 17; Object.assign(cap, JSON.parse(localStorage.getItem(CAPK) || "{}")); } catch {}
+  function capPlace(el) {
+    el.style.fontSize = cap.fs + "px";
+    let x = innerWidth / 2, y = innerHeight * 0.7;
+    if (Number.isFinite(cap.x) && Number.isFinite(cap.y)) { x = cap.x * innerWidth; y = cap.y * innerHeight; }
+    else { const h = document.getElementById("hud"), r = h && h.getBoundingClientRect(); if (r && r.width) { x = r.left + r.width / 2; y = r.bottom + 10; } }
+    const half = el.offsetWidth / 2 + 8;
+    el.style.left = Math.max(half, Math.min(innerWidth - half, x)) + "px";
+    el.style.top = Math.max(8, Math.min(innerHeight - cap.fs * 2, y)) + "px";
+  }
+  function capArm(el, ms) { clearTimeout(capTimer); capDue = ms; capTimer = setTimeout(() => { el.classList.remove("adj"); dissolve([el]); }, ms); }
+  function capCtl(el) {
+    let drag = null;
+    el.addEventListener("pointerenter", () => { if (el.classList.contains("on")) { clearTimeout(capTimer); el.classList.add("adj"); } });
+    el.addEventListener("pointerleave", () => { if (el.classList.contains("on") && !drag) capArm(el, 2200); });
+    el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); const r = el.getBoundingClientRect(); drag = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top }; });
+    el.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      cap.x = (e.clientX - drag.x) / innerWidth; cap.y = (e.clientY - drag.y) / innerHeight; capPlace(el);
+    });
+    const end = () => { if (!drag) return; drag = null; localStorage.setItem(CAPK, JSON.stringify(cap)); };
+    el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
+    el.addEventListener("dblclick", () => { cap.x = cap.y = null; localStorage.setItem(CAPK, JSON.stringify(cap)); capPlace(el); });   // 雙擊＝回到圓環正下方
+    el.addEventListener("wheel", (e) => { e.preventDefault(); cap.fs = Math.max(10, Math.min(48, cap.fs * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); capPlace(el); localStorage.setItem(CAPK, JSON.stringify(cap)); }, { passive: false });
+  }
+  // 清單的位置和大小：拖曳搬位置、滾輪縮放，記在 localStorage（沒調過＝放在 JARVIS 圓環左邊）
+  const LSTK = "jarvis_sysck";
+  let lst = null, lstTimer = 0, lstDone = null;
+  try { lst = JSON.parse(localStorage.getItem(LSTK) || "null"); } catch {}
+  function listPlace(box) {
+    const sc = (lst && lst.s) || 1; box.style.transform = `scale(${sc})`;
+    if (lst && Number.isFinite(lst.x)) {
+      box.style.left = Math.max(0, Math.min(innerWidth - 60, lst.x)) + "px"; box.style.top = Math.max(0, Math.min(innerHeight - 40, lst.y)) + "px"; return;
+    }
+    const g = geom(), rr = g.R * g.z;
+    const hr = (document.getElementById("hud") || document.body).getBoundingClientRect();
+    Object.assign(box.style, hr.width ? { left: Math.max(10, hr.left - 250 * sc) + "px", top: Math.max(10, hr.top) + "px" }
+      : { left: Math.min(innerWidth - 240, g.cx + rr * 0.95 + 24) + "px", top: Math.max(10, g.cy - rr * 0.6) + "px" });
+  }
+  function listArm(box, ms, done) { clearTimeout(lstTimer); if (done) lstDone = done; lstTimer = setTimeout(() => { box.classList.remove("adj"); const f = lstDone; lstDone = null; dissolve([box], 900); f && f(); }, ms); }
+  function listCtl(box) {
+    let drag = null;
+    const save = () => localStorage.setItem(LSTK, JSON.stringify(lst));
+    box.addEventListener("pointerenter", () => { if (box.classList.contains("on") && lstDone) { clearTimeout(lstTimer); box.classList.add("adj"); } });
+    box.addEventListener("pointerleave", () => { if (box.classList.contains("on") && lstDone && !drag) listArm(box, 2200); });
+    box.addEventListener("pointerdown", (e) => { e.preventDefault(); box.setPointerCapture(e.pointerId); const r = box.getBoundingClientRect(); drag = { x: e.clientX - r.left, y: e.clientY - r.top }; box.classList.add("adj"); });
+    box.addEventListener("pointermove", (e) => { if (!drag) return; lst = Object.assign(lst || {}, { x: e.clientX - drag.x, y: e.clientY - drag.y }); listPlace(box); });
+    const end = () => { if (!drag) return; drag = null; save(); };
+    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+    box.addEventListener("dblclick", () => { lst = null; localStorage.removeItem(LSTK); listPlace(box); });   // 雙擊＝回到預設
+    box.addEventListener("wheel", (e) => {
+      e.preventDefault(); const r = box.getBoundingClientRect();
+      lst = Object.assign(lst || {}, { x: r.left, y: r.top, s: Math.max(0.6, Math.min(2.2, ((lst && lst.s) || 1) * (e.deltaY < 0 ? 1.07 : 1 / 1.07))) });
+      listPlace(box); save();
+    }, { passive: false });
+  }
+  function showCap(text, ms) { ui(); const el = document.getElementById("sysCap"); el.textContent = text; capPlace(el); el.classList.add("on"); capArm(el, ms); }
+  let lastItems = null;
+  E.previewCaption = () => {   // 右鍵「系統檢查」：叫出清單和字來調位置大小（不會真的檢查）
+    if (ckBusy) return; ui();
+    const box = document.getElementById("sysck"), items = lastItems || [["Google auth", "ok"], ["Voice models", "ok"], ["Host server3", "ok"], ["Disk", "warn"], ["Claude quota", "ok"]].map(([name, status]) => ({ name, status, detail: "preview" }));
+    box.innerHTML = `<h4>SYSTEM CHECK</h4><div class="sub">preview · 拖曳搬、滾輪縮放、雙擊回預設</div>` + items.map((it) =>
+      `<div class="it in ${it.status}"><span class="ic">${{ ok: "✓", warn: "!", fail: "✗", skip: "–" }[it.status] || "?"}</span><span>${it.name.replace(/</g, "&lt;")}</span><span class="dt">${(it.detail || "").replace(/</g, "&lt;")}</span></div>`).join("");
+    listPlace(box); box.classList.add("on"); listArm(box, 6000, () => {});
+    showCap("All clear.", 6000);
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  E.systemCheck = async () => {
+    if (ckBusy) return null;
+    ckBusy = true; ui();
+    const box = document.getElementById("sysck");
+    clearTimeout(lstTimer); lstDone = null; listPlace(box);
+    box.innerHTML = `<h4>SYSTEM CHECK</h4><div class="sub">running…</div>`;
+    box.classList.add("on");
+    E.boost = 1;
+    let d = null;
+    try { const r = await fetch("/api/system_check"); if (r.ok) d = await r.json(); } catch {}
+    const items = (d && d.items) || [{ name: "System check", status: "fail", detail: "伺服器沒有回應" }];
+    const sub = box.querySelector(".sub");
+    let n = 0;
+    for (const it of items) {   // 一項一項出現
+      const row = document.createElement("div"); row.className = "it " + it.status; row.title = it.detail || "";
+      row.innerHTML = `<span class="ic">${{ ok: "✓", warn: "!", fail: "✗", skip: "–" }[it.status] || "?"}</span><span>${it.name.replace(/</g, "&lt;")}</span><span class="dt">${(it.detail || "").replace(/</g, "&lt;")}</span>`;
+      box.append(row); await sleep(40); row.classList.add("in");
+      sub.textContent = `${++n} of ${items.length} checked`;
+      await sleep(300);
+    }
+    lastItems = items;
+    const bad = items.filter((x) => x.status === "fail" || x.status === "warn");
+    await sleep(400);
+    E.boost = 0;   // 慢慢收回成一團
+    showCap(bad.length ? `${bad.length} item${bad.length > 1 ? "s" : ""} need attention.` : "All clear.", 4200);
+    await new Promise((res) => listArm(box, bad.length ? 6000 : 2200, res));   // 清單不留太久（有問題的多留一下；滑鼠停在上面就先不消失）
+    ckBusy = false;
+    return { items, bad };
+  };
+})();

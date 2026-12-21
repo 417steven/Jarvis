@@ -1,0 +1,28 @@
+# 核心
+claude-agent-sdk>=0.2
+fastapi>=0.115
+uvicorn[standard]>=0.30
+httpx>=0.27
+python-dotenv>=1.0
+
+# Telegram（選配：沒設 TELEGRAM_BOT_TOKEN 就不會用到）
+python-telegram-bot>=21.0
+
+# Google 行事曆、Gmail
+google-api-python-client>=2.140
+google-auth-oauthlib>=1.2
+google-auth-httplib2>=0.2
+
+# 本地語音：辨識（SenseVoice／Parakeet／Whisper）、合成（Kokoro）、聲紋
+sherpa-onnx>=1.12
+faster-whisper>=1.0
+onnxruntime>=1.18
+numpy>=1.26
+av>=12
+opencc-python-reimplemented>=0.1.7
+edge-tts>=6.1
+
+# 其他功能
+shazamio>=0.9      # 認歌（免費，只送聲音指紋）
+playwright>=1.45   # browse_page 背景瀏覽器；裝完要再跑 playwright install chromium
+retell-sdk>=4.0    # Retell 電話（選配，預設停用）

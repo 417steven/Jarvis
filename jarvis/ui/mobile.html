@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="JARVIS">
+<meta name="theme-color" content="#05060b">
+<link rel="apple-touch-icon" href="m/icon.png">
+<link rel="manifest" href="m/manifest.webmanifest">
+<title>JARVIS</title>
+<style>
+  @font-face { font-family: "Orbitron"; src: url("ui/vendor/orbitron.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+  :root {
+    --ac: 255, 155, 66; --ac2: #ffb347; --hot: #fff1e2; --onac: #1c0f04; --glow: 40, 22, 8;   /* 主題色，跟電腦版同一組 */
+    --cyan: rgb(var(--ac)); --hud: rgb(var(--ac));
+    --bg: #05060b; --text: #eef1f6; --soft: #b4bccb; --muted: #8791a3; --line: rgba(255, 255, 255, .08); --green: #2ee59d; --amber: #ffdf4d; --red: #ff8a8a;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace; --sans: -apple-system, system-ui, "PingFang TC", "Noto Sans TC", sans-serif; --scifi: "Orbitron", var(--mono);
+    --pad: 20px;
+  }
+  html.rbk { --ac: 177, 140, 255; --ac2: #c4a6ff; --hot: #f1eaff; --onac: #12082a; --glow: 26, 16, 48; }
+  html:not(.rbk) body.think { --hud: #ffea1f; } body[data-s="offline"] { --hud: var(--red); }   /* 思考＝亮黃、離線＝紅：有意義的顏色不跟主題走 */
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 15.5px/1.55 var(--sans); overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: none; border: 0; padding: 0; cursor: pointer; }
+  button:focus-visible, select:focus-visible, #stage:focus-visible { outline: 2px solid rgba(var(--ac), .8); outline-offset: 2px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  #back0 { position: fixed; inset: 0; background: radial-gradient(90% 55% at 50% 40%, rgb(var(--glow)), transparent 75%); transition: opacity .4s; }
+  #app { position: relative; z-index: 2; display: flex; flex-direction: column; height: var(--vvh, 100dvh); padding-top: env(safe-area-inset-top); }
+  .glass { background: linear-gradient(165deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .03)); border: 1px solid var(--line); border-radius: 20px;
+           -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%);
+           box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 12px 32px rgba(0, 0, 0, .35); }
+  .lab { font: 600 10.5px/1 var(--scifi); letter-spacing: .09em; white-space: nowrap; color: var(--muted); }
+
+  /* 上方：切換 Jarvis／Rebekah、聲音、設定 */
+  header { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px var(--pad) 6px; }
+  .ib { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--soft); transition: color .2s, background .2s; }
+  .ib:active { background: rgba(255, 255, 255, .09); } .ib.off { color: var(--muted); }
+  #mback { display: none; margin-left: -12px; } body.chat #mback { display: grid; }
+  #who { position: relative; display: grid; grid-template-columns: 1fr 1fr; height: 46px; border-radius: 23px !important; margin-right: auto; }
+  #who button { position: relative; z-index: 1; padding: 0 14px; font: 700 11px/1 var(--scifi); letter-spacing: .1em; color: var(--muted); transition: color .3s; }
+  #who button[aria-selected="true"] { color: var(--onac); }
+  #who i { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 18px; background: linear-gradient(180deg, var(--ac2), var(--cyan)); box-shadow: 0 2px 16px rgba(var(--ac), .4); transition: transform .35s cubic-bezier(.3, 1.2, .4, 1), background .3s; }
+  html.rbk #who i { transform: translateX(100%); }
+
+  /* 主畫面 */
+  #home { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--pad); } body.chat #home { display: none; }
+  #stage { flex: 1; min-height: 90px; margin: 0 calc(var(--pad) * -1); touch-action: none; cursor: grab; outline: none; -webkit-user-select: none; user-select: none; display: grid; place-items: center; }
+  #orb0 { width: min(52vw, 80%); max-width: 240px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 40% 35%, rgba(var(--ac), .75), rgba(var(--ac), .18) 55%, transparent 72%); filter: blur(5px); animation: br 7s ease-in-out infinite; }
+  @keyframes br { 50% { transform: scale(1.09); opacity: .78; } }
+  #cap { flex: none; text-align: center; padding: 2px 0 18px; }
+  #mname { font: 600 19px/1.2 var(--scifi); letter-spacing: .34em; margin-right: -.34em; color: var(--hot); }
+  #mstat { margin-top: 9px; font: 600 11px/1.2 var(--scifi); letter-spacing: .2em; color: var(--hud); transition: color .4s; }
+  #hint { color: var(--soft); font-size: 13.5px; } #hint:not(:empty) { padding-top: 10px; }
+  #msub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; width: 100%; max-width: 440px; margin: 4px auto -8px; padding: 8px 0; font-size: 15px; min-height: 38px; line-height: 1.5; color: var(--soft); text-align: center; word-break: break-word; }
+  #msub:empty, #hint:not(:empty) + #msub { display: none; }
+  #next { flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 10px 16px; text-align: left; }
+  #next .tm { font: 600 15px/1.2 var(--scifi); color: var(--cyan); font-variant-numeric: tabular-nums; }
+  #next .ti { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; } #next .lo { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+  #next > span:nth-child(2) { min-width: 0; } #next svg { color: var(--muted); width: 16px; height: 16px; }
+  #next.now .tm { color: var(--amber); }
+  #tiles { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 12px; }
+  .tile { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-height: 72px; padding: 13px 14px; text-align: left; transition: transform .15s; }
+  .tile:active, #next:active { transform: scale(.98); }
+  .tile b { font: 600 20px/1 var(--scifi); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; } .tile b small { font: 400 12.5px/1 var(--sans); color: var(--muted); margin-left: 6px; }
+  .tile.hot b { color: var(--amber); }
+
+  /* 對話 */
+  #chat { display: none; flex: 1; min-height: 0; flex-direction: column; } body.chat #chat { display: flex; }
+  #stline { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 2px var(--pad) 8px; font-size: 12.5px; color: var(--muted); }
+  #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  #dot.idle { background: var(--green); } #dot.busy { background: var(--hud); animation: blink 1.1s ease-in-out infinite; } #dot.waiting { background: #ff7ac6; } #dot.offline { background: var(--red); }
+  @keyframes blink { 50% { opacity: .3; } }
+  #feed { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px var(--pad) 16px; display: flex; flex-direction: column; gap: 14px; }
+  .b { max-width: 88%; padding: 11px 15px; border-radius: 20px; white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
+  .b.user { align-self: flex-end; background: rgba(var(--ac), .17); border: 1px solid rgba(var(--ac), .22); border-bottom-right-radius: 6px; }
+  .b.assistant { align-self: flex-start; background: rgba(255, 255, 255, .055); border: 1px solid var(--line); border-bottom-left-radius: 6px; }
+  .b.assistant.rbk { background: rgba(177, 140, 255, .11); border-color: rgba(177, 140, 255, .25); }
+  .b.ev { align-self: center; max-width: 100%; background: none; color: var(--muted); font-size: 13px; padding: 0 8px; text-align: center; }
+  .b.ev.error { color: var(--red); } .b.ev.tool { font: 11.5px/1.5 var(--mono); opacity: .8; } .b.ev.tool + .b.ev.tool { margin-top: -10px; }
+
+  /* 要你決定的卡片（黃色＝警示，不跟主題走） */
+  #cards { flex: none; max-height: 46dvh; overflow-y: auto; padding: 0 var(--pad); display: flex; flex-direction: column; gap: 10px; } #cards:not(:empty) { padding-bottom: 10px; }
+  .card { border: 1px solid rgba(255, 204, 102, .55); background: #17140b; border-radius: 20px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
+  .card .q { white-space: pre-wrap; word-break: break-word; max-height: 24dvh; overflow-y: auto; }
+  .card .ops { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .card button { flex: 1 1 40%; min-height: 48px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255, 204, 102, .4); color: #ffe2a0; font-weight: 600; }
+  .card button:first-child { background: #ffcc66; color: #1a1300; } .card button:disabled { opacity: .5; }
+
+  /* 輸入列 */
+  #attList { flex: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 0 var(--pad) 8px; }
+  .att { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--soft); border: 1px solid var(--line); background: rgba(255, 255, 255, .06); border-radius: 14px; padding: 2px 2px 2px 12px; max-width: 100%; word-break: break-all; }
+  .att button { width: 36px; height: 36px; color: var(--muted); font-size: 18px; }
+  footer { flex: none; display: flex; align-items: flex-end; gap: 4px; margin: 0 14px calc(12px + env(safe-area-inset-bottom)); padding: 5px; border-radius: 28px !important; }
+  #text { flex: 1; min-width: 0; height: 44px; min-height: 44px; max-height: 120px; resize: none; padding: 10px 4px; border: 0; background: none; font-size: 16px; line-height: 24px; outline: none; }
+  #text::placeholder, #mtodoAdd::placeholder { color: var(--muted); }
+  #send, #mic { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  #send, #mic { background: linear-gradient(180deg, var(--ac2), var(--cyan)); color: var(--onac); box-shadow: 0 2px 14px rgba(var(--ac), .3); }
+  #mic.rec { background: #ff5a5a; color: #fff; animation: pulse 1.2s ease-in-out infinite; } #mic.wait { opacity: .5; }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(255, 90, 90, .18); } }
+
+  /* 從下面滑上來的面板：行程、待辦、Sessions、設定 */
+  #scrim { position: fixed; inset: 0; z-index: 8; background: rgba(2, 3, 7, .6); opacity: 0; pointer-events: none; transition: opacity .3s; }
+  #sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; display: flex; flex-direction: column; max-height: min(78dvh, var(--vvh, 100dvh)); min-height: 44dvh; border-radius: 28px 28px 0 0; border: 1px solid var(--line); border-bottom: 0;
+           background: linear-gradient(180deg, rgba(var(--glow), .5), rgba(12, 13, 19, 0) 130px), #0d0f16; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), 0 -20px 60px rgba(0, 0, 0, .5);
+           transform: translateY(105%); visibility: hidden; transition: transform .38s cubic-bezier(.2, .9, .25, 1), visibility 0s .38s; }
+  body.sheet #scrim { opacity: 1; pointer-events: auto; } body.sheet #sheet { transform: translateY(var(--dy, 0)); visibility: visible; transition: transform .38s cubic-bezier(.2, .9, .25, 1); } #sheet.drag { transition: none !important; }
+  #shead { flex: none; display: flex; align-items: center; gap: 12px; padding: 26px 12px 12px 24px; position: relative; touch-action: none; }
+  #shead::before { content: ""; position: absolute; top: 10px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: rgba(255, 255, 255, .22); }
+  #shead h2 { margin: 0; font: 600 16px/1.2 var(--scifi); letter-spacing: .12em; color: var(--hot); } #shN { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .pg { display: none; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 24px calc(24px + env(safe-area-inset-bottom)); } .pg.on { display: block; }
+  .none { color: var(--muted); padding: 44px 4px; text-align: center; }
+  .ce { display: grid; grid-template-columns: 62px 1fr; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+  .ce .tm { font: 600 13.5px/1.6 var(--scifi); color: var(--cyan); font-variant-numeric: tabular-nums; } .ce .tm small { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+  .ce .ti { word-break: break-word; } .ce .lo { font-size: 13px; color: var(--muted); word-break: break-word; }
+  .ce.past { opacity: .45; } .ce.now .tm { color: var(--amber); }
+  .td { display: flex; align-items: flex-start; border-bottom: 1px solid var(--line); }
+  .td .ck { flex: none; width: 46px; height: 48px; margin-left: -12px; display: grid; place-items: center; } .td .ck::before { content: ""; width: 20px; height: 20px; border-radius: 7px; border: 1.6px solid rgba(var(--ac), .75); }
+  .td.done .ck::before { content: "✓"; background: var(--cyan); color: var(--onac); font: 700 13px/17px var(--sans); text-align: center; }
+  .td .tx { flex: 1; min-width: 0; padding: 12px 0; word-break: break-word; } .td.done .tx { color: var(--muted); text-decoration: line-through; }
+  .td .du { display: inline-block; margin-left: 8px; font: 600 11px var(--scifi); color: var(--amber); } .td.done .du { color: var(--muted); }
+  .td .rm, .sdel { flex: none; width: 44px; height: 48px; margin-right: -12px; color: var(--muted); font-size: 19px; }
+  #mtodoAdd { width: 100%; height: 48px; margin: 4px 0 8px; padding: 0 16px; border-radius: 16px; border: 1px solid var(--line); background: rgba(255, 255, 255, .05); font-size: 16px; outline: none; } #mtodoAdd:focus { border-color: rgba(var(--ac), .5); }
+  #msessL .s { display: flex; align-items: center; border-bottom: 1px solid var(--line); min-height: 58px; } .sdrag { opacity: .55; background: rgba(var(--ac), .12); }
+  .sgrip { flex: none; width: 34px; margin-left: -10px; line-height: 58px; text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); letter-spacing: -2px; opacity: .7; }
+  #msessL .m { flex: 1; min-width: 0; } #msessL .nm { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #msessL .h { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+  #msessL .st { flex: none; font: 600 10.5px var(--scifi); letter-spacing: .06em; padding-left: 10px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 62px; border-bottom: 1px solid var(--line); } .row small { display: block; font-size: 12.5px; color: var(--muted); }
+  .row select { -webkit-appearance: none; appearance: none; max-width: 52vw; height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--line); background: #181b25; font-size: 16px; text-overflow: ellipsis; }
+  .sw { flex: none; width: 52px; height: 44px; position: relative; } .sw::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 30px; border-radius: 15px; background: #2a2e3a; transition: background .25s; }
+  .sw::after { content: ""; position: absolute; left: 3px; top: 10px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .25s; } .sw[aria-checked="true"]::before { background: var(--cyan); } .sw[aria-checked="true"]::after { transform: translateX(22px); }
+  @media (max-height: 700px) { #cap { padding-bottom: 12px; } #msub { margin-top: 0; -webkit-line-clamp: 1; height: 38px; padding-bottom: 0; } .tile { min-height: 62px; padding: 11px 13px; } #next { min-height: 54px; padding: 7px 16px; } }
+  @media (min-width: 620px) { #home, #chat, footer { width: 100%; max-width: 600px; align-self: center; } footer { max-width: 580px; } #sheet { max-width: 600px; margin: 0 auto; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="back0"></div>
+<div id="graph"></div>
+<div id="app">
+  <header>
+    <button id="mback" class="ib" aria-label="回到主畫面"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="who" class="glass" role="tablist" aria-label="現在跟誰講"><button role="tab" data-w="jarvis">JARVIS</button><button role="tab" data-w="rebekah">REBEKAH</button><i></i></div>
+    <button id="spk" class="ib" aria-label="念出回覆"></button>
+    <button id="mset" class="ib" aria-label="設定"><svg class="i" viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.6"/><circle cx="8" cy="16" r="2.6"/></svg></button>
+  </header>
+  <main id="home">
+    <div id="stage" role="button" tabindex="0" aria-label="點一下開始說話，拖曳可以旋轉"><div id="orb0" hidden></div></div>
+    <div id="cap"><div id="mname">JARVIS</div><div id="mstat">CONNECTING</div><div id="hint"></div><button id="msub" aria-label="看完整對話"></button></div>
+    <button id="next" class="glass" data-sheet="today"><span class="tm">--:--</span><span><span class="ti">讀取行程中</span><span class="lo"></span></span><svg class="i" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <nav id="tiles">
+      <button class="tile glass" data-sheet="todo"><span class="lab">TO-DO</span><b id="tTodo">–</b></button>
+      <button class="tile glass" data-sheet="sess" id="tileS"><span class="lab">SESSIONS</span><b id="tSess">–</b></button>
+      <button class="tile glass" id="mchat"><span class="lab">CHAT</span><b><svg class="i" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/></svg></b></button>
+    </nav>
+  </main>
+  <section id="chat">
+    <div id="stline"><span id="dot"></span><span id="status">連線中…</span></div>
+    <div id="feed"></div>
+  </section>
+  <div id="cards"></div>
+  <div id="attList" hidden></div>
+  <footer class="glass">
+    <button id="attBtn" class="ib" aria-label="附加檔案"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <input type="file" id="attFile" multiple hidden>
+    <textarea id="text" rows="1" enterkeyhint="send"></textarea>
+    <button id="mic" aria-label="語音"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+    <button id="send" aria-label="送出" hidden><svg class="i" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+  </footer>
+</div>
+<div id="scrim"></div>
+<section id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT">
+  <div id="shead"><h2 id="shT"></h2><span id="shN"></span><button id="shX" class="ib" aria-label="關閉"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="pg" data-p="today" id="mcalL"></div>
+  <div class="pg" data-p="todo"><input id="mtodoAdd" placeholder="新增待辦，按完成" maxlength="300" autocomplete="off" enterkeyhint="done"><div id="mtodoL"></div></div>
+  <div class="pg" data-p="sess" id="msessL"></div>
+  <div class="pg" data-p="set">
+    <div class="row"><span>Jarvis 模型<small>Claude，AUTO 會自己挑</small></span><select id="model" aria-label="Jarvis 的模型"></select></div>
+    <div class="row"><span>Rebekah 模型<small>Gemini</small></span><select id="gemSel" aria-label="Rebekah 的模型"></select></div>
+    <div class="row"><span>粒子動畫<small>想省電可以關掉</small></span><button id="ptSw" class="sw" role="switch" aria-label="粒子動畫"></button></div>
+  </div>
+</section>
+<script src="ui/vendor/sesslist.js?v=2"></script>
+<script src="ui/vendor/song.js?v=1"></script>
+<script>window.ENTITY_CFG = { n: 34000, geom: () => window.orbGeom() };</script>
+<script src="ui/vendor/entity.js?v=12"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const post = (url, body) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const CJK = /[㐀-鿿]/;
+
+// 所有網址都用相對路徑：這一頁可能掛在 JupyterHub 轉接的長前綴底下（…/proxy/8787/m）
+// ---------- 對話畫面 ----------
+const feed = $("feed");
+const TOOL_HIDE = new Set(["list_work"]);
+function add(cls, text) {
+  if (!text) return;
+  const near = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 140;
+  const d = document.createElement("div"); d.className = "b " + cls; d.textContent = text;
+  feed.append(d);
+  while (feed.children.length > 300) feed.firstChild.remove();
+  if (near) feed.scrollTop = feed.scrollHeight;
+}
+function strip(text) {  // 語音回合後面附給大腦看的說明不用顯示
+  return (text || "").split("\n\n（主人正在用語音")[0];
+}
+function show(ev) {
+  switch (ev.type) {
+    case "message":
+      if (ev.role === "assistant") add("assistant" + (ev.who === "rebekah" ? " rbk" : ""), ev.text);
+      else if (ev.role === "event") add("ev", strip(ev.text).slice(0, 300));
+      else add("user", ev.role === "voice" ? "◉ 語音指令" : strip(ev.text));
+      break;
+    case "tool": if (!TOOL_HIDE.has(ev.name)) add("ev tool", "⚙ " + ev.name); break;
+    case "error": add("ev error", ev.text); break;
+    case "notice": add("ev", ev.full ? ev.text + "\n\n── 全文 ──\n" + ev.full : ev.text); break;
+    case "approval_done": add("ev", ev.answer ? "已回答：" + ev.answer : "確認已逾時"); break;
+  }
+}
+
+// ---------- 現在跟誰講：Jarvis（Claude）或 Rebekah（Gemini）；記住到切換或另一個人回答 ----------
+const MARK = "〔Rebekah對話中〕";   // 伺服器看到這個標記就知道要交給 Rebekah
+let persona = localStorage.getItem("jarvis_m_who") === "rebekah" ? "rebekah" : "jarvis", hudStatus = "offline", paintStat = () => {};
+function whoSet(w) {
+  persona = w; localStorage.setItem("jarvis_m_who", w); const on = w === "rebekah";
+  document.documentElement.classList.toggle("rbk", on);
+  $("mname").textContent = on ? "REBEKAH" : "JARVIS"; $("text").placeholder = on ? "跟 Rebekah 說…" : "跟 Jarvis 說…";
+  for (const b of $("who").querySelectorAll("button")) b.setAttribute("aria-selected", b.dataset.w === w);
+}
+const micOk = () => localVoice && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+// ---------- 狀態、模型 ----------
+const STATUS = { idle: "待命", thinking: "思考中…", working: "處理中…", waiting: "等你確認", offline: "離線" };
+function setStatus(s, detail) {
+  hudStatus = s;
+  $("dot").className = s === "idle" ? "idle" : s === "waiting" ? "waiting" : s === "offline" ? "offline" : "busy";
+  $("status").textContent = (STATUS[s] || s) + (detail && s === "working" ? " " + detail : "");
+}
+let brainMode = "auto", brainLast = "", brainDefault = "";
+const short = (m) => (m || "").replace(/^claude-/, "").replace(/-\d.*$/, "").toUpperCase();
+function renderModel(modes) {
+  const sel = $("model");
+  if (modes) {
+    sel.innerHTML = "";
+    for (const [k, name] of Object.entries(modes)) { const o = document.createElement("option"); o.value = k; o.dataset.name = name.replace(/-\d.*$/, ""); sel.append(o); }
+  }
+  for (const o of sel.options) o.textContent = o.value === "auto" ? "AUTO·" + short(brainLast || brainDefault) : o.dataset.name;
+  sel.value = brainMode;
+}
+$("model").addEventListener("change", async (e) => {
+  const r = await post("api/brain/model", { mode: e.target.value });
+  if (r.ok) brainMode = (await r.json()).mode;
+  renderModel();
+});
+
+// ---------- 確認卡片 ----------
+const pending = new Map();
+function renderCards() {
+  const box = $("cards"); box.innerHTML = "";
+  for (const [id, a] of pending) {
+    const c = document.createElement("div"); c.className = "card";
+    const q = document.createElement("div"); q.className = "q"; q.textContent = a.question; c.append(q);
+    const ops = document.createElement("div"); ops.className = "ops";
+    (a.options || []).forEach((label, index) => {
+      const b = document.createElement("button"); b.textContent = label;
+      b.addEventListener("click", async () => {
+        ops.querySelectorAll("button").forEach((x) => (x.disabled = true));
+        const r = await post("api/approve", { req_id: id, index });
+        if (!r.ok) { pending.delete(id); renderCards(); add("ev error", "這個確認已逾時或已回答"); }
+      });
+      ops.append(b);
+    });
+    c.append(ops); box.append(c);
+  }
+  if (pending.size) feed.scrollTop = feed.scrollHeight;
+}
+
+// ---------- 連線 ----------
+let es = null, speechLang = "en", localVoice = false, lastT = 0, voiceTurn = false;
+async function loadState() {
+  const r = await fetch("api/state");
+  if (r.status === 404) { location.reload(); return false; }  // 登入失效 → 回登入畫面
+  if (!r.ok) throw new Error(r.status);
+  const s = await r.json();
+  feed.innerHTML = "";
+  for (const ev of s.history || []) { show(ev); lastT = Math.max(lastT, ev.t || 0); if (ev.type === "model") brainLast = ev.model; }
+  feed.scrollTop = feed.scrollHeight;
+  pending.clear(); for (const a of s.pending || []) pending.set(a.req_id, a); renderCards();
+  setStatus(s.state.status, s.state.detail);
+  localVoice = !!s.local_voice; speechLang = s.speech_lang || "en";
+  brainMode = s.brain_mode || "auto"; brainDefault = s.model; renderModel(s.brain_modes || {});
+  fit(); paintStat();
+  return true;
+}
+function handle(ev) {
+  if (ev.t && ev.t <= lastT) return;  // 重連後不重複顯示
+  lastT = Math.max(lastT, ev.t || 0);
+  switch (ev.type) {
+    case "song_listen": if (ev.target === myDev && Math.abs(Date.now() / 1000 - ev.t) < 20 && window.songListen) songListen(ev, "", (t) => add("ev", "♪ " + t)); return;
+    case "status": setStatus(ev.status, ev.detail); return;
+    case "model": brainLast = ev.model; if (ev.mode) brainMode = ev.mode; renderModel(); return;
+    case "approval": pending.set(ev.req_id, ev); renderCards(); if (navigator.vibrate) navigator.vibrate(60); return;
+    case "approval_done": pending.delete(ev.req_id); renderCards(); break;
+    case "tool": if (ev.name === "ask_gem" && ev.direct) whoSet("rebekah"); break;
+    case "message": if (ev.role === "assistant") {
+      whoSet(ev.who === "rebekah" ? "rebekah" : "jarvis");   // 誰回答就維持誰
+      if (spkOn || voiceTurn) speak(ev.text, ev.who);
+      if (ev.who !== "jarvis") voiceTurn = false;   // who=jarvis 是「我問一下 Rebekah」：她的回答還在後面
+    } break;
+    case "error": voiceTurn = false; break;
+  }
+  show(ev);
+}
+let retry = null;
+async function connect() {
+  clearTimeout(retry);
+  if (es) { es.close(); es = null; }
+  try { if (!(await loadState())) return; } catch { setStatus("offline"); retry = setTimeout(connect, 4000); return; }
+  es = new EventSource("api/events");
+  es.onmessage = (m) => { try { handle(JSON.parse(m.data)); } catch {} };
+  es.onerror = () => { setStatus("offline"); es.close(); es = null; retry = setTimeout(connect, 3000); };
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) connect(); });  // 手機切回來時連線多半已經斷了
+connect();
+
+// 告訴 server 主人正在用這支手機（認歌時用這台的麥克風）
+let myDev = "", lastActive = 0;
+function uiActive() {
+  if (Date.now() - lastActive < 20000) return;
+  lastActive = Date.now();
+  post("api/ui/active", {}).then((r) => r.json()).then((j) => { if (j.dev) myDev = j.dev; }).catch(() => {});
+}
+for (const t of ["pointerdown", "touchstart"]) addEventListener(t, uiActive, { passive: true, capture: true });
+
+// ---------- 送出文字 ----------
+const ta = $("text");
+function fit() { ta.style.height = "auto"; ta.style.height = Math.min(120, ta.scrollHeight) + "px"; const has = !!ta.value.trim() || atts.length > 0; $("send").hidden = !has && micOk(); $("mic").hidden = has || !micOk(); }
+ta.addEventListener("input", fit);
+
+// ---------- 附件：圖片、PDF、Office、文字檔，跟著下一則訊息一起送 ----------
+const ATT_MAX = 8, ATT_IMG = 1568, ATT_FILE_MB = 20, ATT_TOTAL_MB = 25;
+let atts = [];  // { name, data（base64）, size }
+function b64(buf) {
+  const u = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+// 照片太大或格式模型不收（HEIC、BMP…）就先在這裡縮成 JPEG：上傳快，也不會超過模型的圖片上限
+async function shrinkImage(file) {
+  if (!file.type.startsWith("image/") || file.type === "image/gif" || file.type === "image/svg+xml") return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, ATT_IMG / Math.max(w, h));
+    if (k === 1 && file.size < 1.5e6 && /^image\/(png|jpeg|webp)$/.test(file.type)) return null;
+    const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+    return blob ? { name: file.name.replace(/\.[^.]*$/, "") + ".jpg", buf: await blob.arrayBuffer() } : null;
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+async function addFiles(list) {
+  for (const f of Array.from(list || [])) {
+    if (atts.length >= ATT_MAX) { attError(`一次最多 ${ATT_MAX} 個檔案`); break; }
+    const small = await shrinkImage(f);
+    const name = small ? small.name : (f.name || "pasted.png"), buf = small ? small.buf : await f.arrayBuffer();
+    if (!buf.byteLength) { attError(`${name} 是空的`); continue; }
+    if (buf.byteLength > ATT_FILE_MB * 1048576) { attError(`${name} 太大（上限 ${ATT_FILE_MB} MB）`); continue; }
+    if (atts.reduce((n, a) => n + a.size, 0) + buf.byteLength > ATT_TOTAL_MB * 1048576) { attError(`檔案加起來太大（上限 ${ATT_TOTAL_MB} MB）`); break; }
+    atts.push({ name, data: b64(buf), size: buf.byteLength });
+  }
+  renderAtts();
+}
+function renderAtts() {
+  const box = $("attList"); box.innerHTML = ""; box.hidden = !atts.length;
+  atts.forEach((a, i) => {
+    const chip = document.createElement("span"); chip.className = "att";
+    chip.textContent = `📎 ${a.name}（${a.size > 1048576 ? (a.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(a.size / 1024)) + " KB"}）`;
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.title = "拿掉";
+    x.addEventListener("click", () => { atts.splice(i, 1); renderAtts(); });
+    chip.append(x); box.append(chip);
+  });
+  attChanged();
+}
+$("attBtn").addEventListener("click", () => $("attFile").click());
+$("attFile").addEventListener("change", (e) => { addFiles(e.target.files); e.target.value = ""; });
+async function sendError(r) { try { const d = (await r.json()).detail; if (typeof d === "string" && d !== "empty") return d; } catch {} return `送出失敗（${r.status}）`; }
+function attError(msg) { add("ev error", "📎 " + msg); }
+function attChanged() { fit(); }
+let sending = false;
+async function send(text, voice = false) {
+  text = (text || "").trim();
+  const files = voice ? [] : atts;  // 語音那一句不帶附件
+  if ((!text && !files.length) || sending) return false;
+  unlockAudio(); stopSpeaking();
+  voiceTurn = voice; sending = true;
+  if (persona === "rebekah" && !files.length && !text.startsWith("/")) text = MARK + text;
+  try {
+    const r = await post("api/command", voice ? { text, voice: true } : files.length ? { text, files: files.map((a) => ({ name: a.name, data: a.data })) } : { text });
+    if (!r.ok) throw new Error(await sendError(r));
+    return true;
+  } catch (e) { add("ev error", /送出失敗|[㐀-鿿]/.test(e.message) ? e.message : "送不出去（" + e.message + "）"); voiceTurn = false; return false; }
+  finally { sending = false; }
+}
+$("send").addEventListener("click", async () => {
+  const t = ta.value;
+  if (!(await send(t))) return;  // 沒送成功就留著文字和附件
+  if (ta.value === t) ta.value = "";
+  atts = []; renderAtts();
+});
+ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("send").click(); } });
+
+// ---------- 聲音輸出（念出回覆）----------
+// iOS 要在使用者點擊的當下建立／喚醒 AudioContext，之後才能自動出聲
+let actx = null, spkOn = localStorage.getItem("jarvis_m_spk") !== "off", speakToken = 0, curSrc = null;
+function unlockAudio() {
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== "running") actx.resume();
+  } catch {}
+}
+const SPK = (d) => `<svg class="i" viewBox="0 0 24 24"><path d="M4 9.5v5h3.500l4.500 4v-13l-4.500 4z"/>${d}</svg>`.replace(/\.500/g, ".5");
+function renderSpk() { $("spk").classList.toggle("off", !spkOn); $("spk").setAttribute("aria-pressed", spkOn); $("spk").innerHTML = SPK(spkOn ? '<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'); }
+renderSpk();
+$("spk").addEventListener("click", () => { spkOn = !spkOn; localStorage.setItem("jarvis_m_spk", spkOn ? "on" : "off"); renderSpk(); unlockAudio(); if (!spkOn) stopSpeaking(); });
+let speakingNow = false, speakChain = Promise.resolve(), outAn = null, outBuf = null, micLevel = 0;
+function setSpeaking(on) { if (speakingNow !== on) { speakingNow = on; paintStat(); } }
+function stopSpeaking() { speakToken++; speakChain = Promise.resolve(); try { curSrc && curSrc.stop(); } catch {} curSrc = null; setSpeaking(false); }
+function playLevel() {   // 正在念的音量，給粒子球用
+  if (!outAn || !speakingNow) return 0;
+  outAn.getFloatTimeDomainData(outBuf); let s = 0; for (const v of outBuf) s += v * v; return Math.sqrt(s / outBuf.length);
+}
+function speakable(md) {
+  return md.replace(/```[\s\S]*?```/g, "").replace(/`([^`]*)`/g, "$1").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "")
+    .replace(/^\s*\|?[-:| ]+\|[-:| ]*$/gm, "").replace(/\|/g, "，").replace(/^#+\s*/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/[*_~]/g, "")
+    .replace(/\n{2,}/g, "。\n").slice(0, 800);
+}
+function sentences(text) {
+  const parts = speakable(text).split(/(?<=[。！？!?；;\n])|(?<=\.)(?=\s)/).map((x) => x.trim()).filter(Boolean);
+  const isEn = (t) => !CJK.test(t) && (t.match(/[A-Za-z]/g) || []).length >= 3;
+  const out = [];
+  for (const p of parts) {
+    const last = out[out.length - 1];
+    if (last && isEn(last) === isEn(p) && (last.length < (out.length === 1 ? 6 : 14) || p.length < 4) && last.length + p.length < 120) out[out.length - 1] += (isEn(p) ? " " : "") + p;
+    else out.push(p);
+  }
+  return out.flatMap((x) => x.match(/[\s\S]{1,160}/g));
+}
+function speak(text, who) {   // 一則一則念（Jarvis 說「我問一下 Rebekah」之後接她的回答，不會互相切掉）
+  if (!localVoice || !actx) return;
+  const my = speakToken, direct = voiceTurn;
+  speakChain = speakChain.then(() => (my === speakToken ? sayNow(text, who === "rebekah" ? who : "", direct, my) : 0)).catch(() => {}).then(() => { if (my === speakToken) setSpeaking(false); });
+}
+// 跟電腦版一樣的切法：第一段短，後面的邊播邊合成
+function paced(parts) {
+  const out = []; let prev = 0;
+  const lim = () => Math.max(!out.length && /[\u3400-\u9fff]/.test(parts[0]) ? 16 : 28, Math.round(prev * 2.5));   // 中文一個字念比較久，第一段切短一點才快出聲
+  const push = (x) => {   // 第二段是很長又沒逗號的英文：在連接詞前切開，不然第一段念完要空等（firstline.py 有同一套規則，要一起改）
+    if (out.length === 1 && prev < 30 && x.length > 60 && !/[\u3400-\u9fff]/.test(x)) {
+      const m = x.slice(0, 50).match(/^.{18,}(?=\s(?:and|or|but|that|which|because|with|from|for|to|in|on|at|so|while|when|if|is|are|was|were|has|have)\s)/);
+      if (m) { out.push(m[0]); x = x.slice(m[0].length).trim(); }
+    }
+    out.push(x); prev = x.length;
+  };
+  for (const p of parts) {
+    if (p.length <= lim()) { push(p); continue; }
+    let buf = "";
+    for (const c of p.split(/(?<=[，、：；])\s*|(?<=[,:;])\s+/).filter(Boolean)) {   // 半形標點後面要有空白才切：10:30、1,000 不拆
+      const sep = buf && !/[\u3400-\u9fff]/.test(c) ? " " : "";
+      if (buf && (buf + sep + c).length > lim()) { push(buf); buf = c; }
+      else buf += sep + c;
+    }
+    if (buf) push(buf);
+  }
+  return out;
+}
+async function sayNow(text, who, direct, my) {
+  if (actx.state !== "running") return;   // 螢幕鎖著、還沒點過畫面：放不出聲音，不要卡住後面的
+  if (!outAn) { outAn = actx.createAnalyser(); outAn.fftSize = 512; outBuf = new Float32Array(512); outAn.connect(actx.destination); }
+  if (speechLang === "en" && !direct && CJK.test(text)) {  // 英文模式：中文回覆先請 server 轉成要念的英文
+    try { const r = await post("api/voice/spoken", { text }); if (r.ok) text = (await r.json()).text || text; } catch {}
+  }
+  if (my !== speakToken) return;
+  const parts = paced(sentences(text));
+  const get = (t) => fetch("api/voice/tts?text=" + encodeURIComponent(t) + (who ? "&who=" + who : "")).then((r) => (r.ok ? r.arrayBuffer() : null))
+    .then((b) => (b ? new Promise((res) => actx.decodeAudioData(b, res, () => res(null))) : null)).catch(() => null);
+  let next = parts.length ? get(parts[0]) : null;
+  for (let i = 0; i < parts.length; i++) {
+    const buf = await next;
+    if (my !== speakToken) return;
+    next = i + 1 < parts.length ? get(parts[i + 1]) : null;
+    if (!buf) continue;
+    await new Promise((res) => {
+      const s = actx.createBufferSource(); s.buffer = buf; s.connect(outAn); s.onended = res; curSrc = s; setSpeaking(true);
+      try { s.start(); } catch { res(); }
+    });
+    if (my !== speakToken) return;
+  }
+  curSrc = null;
+}
+
+// ---------- 聲音輸入：點一下開始說，停頓或再點一下送出 ----------
+const rec = { on: false, stream: null, node: null, src: null, chunks: [], rate: 48000, voiced: 0, silent: 0, noise: 0.004, frames: 0 };
+function hint(t) { $("hint").textContent = t || ""; }
+async function startRec() {
+  unlockAudio(); stopSpeaking();
+  if (!actx) { add("ev error", "這個瀏覽器不支援錄音"); return; }
+  try {
+    rec.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch (e) { add("ev error", "拿不到麥克風：" + (e.message || e)); return; }
+  rec.rate = actx.sampleRate; rec.chunks = []; rec.voiced = rec.silent = rec.frames = 0; rec.noise = 0.004;
+  rec.src = actx.createMediaStreamSource(rec.stream);
+  rec.node = actx.createScriptProcessor(4096, 1, 1);
+  const frameSec = 4096 / rec.rate, mute = actx.createGain(); mute.gain.value = 0;  // 不把麥克風聲音放回喇叭
+  rec.node.onaudioprocess = (e) => {
+    if (!rec.on) return;
+    const x = new Float32Array(e.inputBuffer.getChannelData(0));
+    rec.chunks.push(x); rec.frames++;
+    let sum = 0; for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+    const rms = Math.sqrt(sum / x.length), start = Math.max(0.012, rec.noise * 3); micLevel = micLevel * 0.4 + rms * 0.6;
+    const loud = rms > (rec.voiced ? start * 0.55 : start);
+    if (!rec.voiced && !loud) rec.noise = 0.9 * rec.noise + 0.1 * rms;
+    if (loud) { rec.voiced++; rec.silent = 0; } else if (rec.voiced) rec.silent++;
+    const t = rec.frames * frameSec;
+    // 開口後停頓 1.6 秒算講完；8 秒都沒聲音就取消；最長 30 秒
+    if ((rec.voiced >= 2 && rec.silent * frameSec >= 1.6) || t >= 30) stopRec(true);
+    else if (!rec.voiced && t >= 8) stopRec(false);
+  };
+  rec.src.connect(rec.node); rec.node.connect(mute); mute.connect(actx.destination);
+  rec.on = true; $("mic").className = "rec"; hint("說完停一下，或再點一次送出");
+}
+async function stopRec(sendIt) {
+  if (!rec.on) return;
+  rec.on = false; $("mic").className = "";
+  try { rec.node.disconnect(); rec.src.disconnect(); } catch {}
+  rec.stream.getTracks().forEach((t) => t.stop());  // 放掉麥克風，iPhone 才會把聲音切回喇叭
+  const chunks = rec.chunks; rec.chunks = [];
+  if (!sendIt || rec.voiced < 2) { hint(""); return; }
+  hint("辨識中…"); $("mic").className = "wait";
+  // 降到 16 kHz（平均取樣）再送
+  const n = chunks.reduce((a, c) => a + c.length, 0), all = new Float32Array(n); let o = 0;
+  for (const c of chunks) { all.set(c, o); o += c.length; }
+  const step = rec.rate / 16000, m = Math.floor(n / step), pcm = new Int16Array(m);
+  for (let i = 0; i < m; i++) {
+    const a = Math.floor(i * step), b = Math.max(a + 1, Math.floor((i + 1) * step)); let s = 0;
+    for (let j = a; j < b; j++) s += all[j];
+    pcm[i] = Math.max(-1, Math.min(1, s / (b - a))) * 32767;
+  }
+  let text = "";
+  try {
+    const r = await fetch("api/voice/stt?rate=16000", { method: "POST", body: pcm.buffer });
+    if (r.ok) text = ((await r.json()).text || "").trim(); else add("ev error", "語音辨識失敗（" + r.status + "）");
+  } catch (e) { add("ev error", "語音辨識失敗：" + e); }
+  hint(""); $("mic").className = "";
+  if (text.replace(/[。，、！？.!?\s]/g, "").length < 1) { add("ev", "沒有聽清楚"); return; }
+  send(text, true);
+}
+$("mic").addEventListener("click", () => { if ($("mic").className === "wait") return; rec.on ? stopRec(true) : startRec(); });
+document.addEventListener("touchend", unlockAudio, { passive: true }); document.addEventListener("click", unlockAudio);
+</script>
+<script>
+"use strict";
+/* ---------- 主畫面：粒子球、面板、行程、待辦、Sessions ---------- */
+(() => {
+  const B = document.body, el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+  const hm = (s) => new Date(s).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Taipei" });
+
+  // ---------- 主畫面 ⇄ 對話 ----------
+  function chat(on) {
+    B.classList.toggle("chat", on); if (on) feed.scrollTop = feed.scrollHeight; else $("text").blur();
+    orbOn();
+  }
+  $("mchat").onclick = $("msub").onclick = () => chat(true);
+  $("mback").onclick = () => chat(false);
+  $("text").addEventListener("focus", () => { if (!B.classList.contains("chat")) chat(true); });   // 要打字就打開對話
+  const vv = window.visualViewport;   // 鍵盤打開時把輸入列頂上去
+  if (vv) vv.addEventListener("resize", () => {
+    if (innerHeight - vv.height > 80) { document.documentElement.style.setProperty("--vvh", vv.height + "px"); scrollTo(0, 0); feed.scrollTop = feed.scrollHeight; }
+    else document.documentElement.style.removeProperty("--vvh");
+  });
+
+  // ---------- 切換 Jarvis／Rebekah ----------
+  for (const b of $("who").querySelectorAll("button")) b.onclick = () => { if (persona !== b.dataset.w) { stopSpeaking(); if (navigator.vibrate) navigator.vibrate(10); kick = 0.5; } whoSet(b.dataset.w); };
+
+  // ---------- 粒子球：拖曳旋轉、放開有慣性、兩指縮放、點一下講話（轉速和減速跟電腦版一樣）----------
+  const stage = $("stage"), F = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1;
+  const rot = (ax, a, m) => { const c = Math.cos(a), s = Math.sin(a), r = ax ? [[1, 0, 0], [0, c, -s], [0, s, c]] : [[c, 0, s], [0, 1, 0], [-s, 0, c]]; return r.map((w) => [0, 1, 2].map((j) => w[0] * m[0][j] + w[1] * m[1][j] + w[2] * m[2][j])); };
+  const norm = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  let M = rot(1, 0.32, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), spinY = 0, spinP = 0, drag = null, idleAt = 0, last = performance.now(), box = { x: 0, y: 0, r: 100 }, zoom = 1, kick = 0, slow = 0, frames = 0;
+  const pts = new Map(); let pinch = 0;
+  function measure() { const r = stage.getBoundingClientRect(); if (r.width) box = { x: r.left + r.width / 2, y: r.top + r.height / 2, r: Math.min(r.width * 0.36, r.height * 0.42) }; }
+  new ResizeObserver(measure).observe(stage); addEventListener("resize", measure);
+  window.orbGeom = () => {   // entity.js 每一格來問：中心、大小、角度
+    const now = performance.now(), raw = now - last, dt = Math.min(0.1, raw / 1000); last = now;
+    if (!drag && (spinY || spinP)) {
+      M = rot(1, -spinP * dt, rot(0, -spinY * dt, M));
+      const d = Math.exp(-dt * 1.4); spinY *= d; spinP *= d; if (Math.abs(spinY) + Math.abs(spinP) < 0.01) spinY = spinP = 0;
+    }
+    if (!drag && now > idleAt) M = rot(0, -dt * 0.07 * F * Math.min(1, (now - idleAt) / 1500), M);
+    const a = norm(M[0]), q = M[1], k = a[0] * q[0] + a[1] * q[1] + a[2] * q[2], b = norm(q.map((x, j) => x - k * a[j])); M = [a, b, cross(a, b)];   // 修正累積誤差
+    kick *= Math.exp(-dt * 2.5);
+    ENTITY.boost = Math.max(kick, rec.on ? 0.22 + Math.min(0.6, micLevel * 7) : 0);   // 你講話時球跟著你的音量動
+    // 手機跑不動就減少粒子（連續約 1.5 秒低於 35 fps）
+    if (raw < 400) { slow += raw > 28 ? 1 : -1; slow = Math.max(0, slow); if (++frames > 60 && slow > 45 && ENTITY.n > 10000) { ENTITY.n = Math.round(ENTITY.n * 0.7); slow = 0; frames = 0; } }
+    return { cx: box.x, cy: box.y, z: box.r * zoom * (1 - 0.28 * Math.min(1, ENTITY.energy)) / 300,   // 散開時縮一點，才不會蓋到下面的字
+      R: 300, M };
+  };
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, e);
+    if (pts.size === 2) { const [p, q] = [...pts.values()]; pinch = Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) / zoom; if (drag) drag.moved = true; return; }
+    if (pts.size === 1) { drag = { x: e.clientX, y: e.clientY, moved: false, t: performance.now() }; spinY = spinP = 0; }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e);
+    if (pts.size === 2 && pinch) { const [p, q] = [...pts.values()]; zoom = Math.max(0.7, Math.min(1.5, Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) / pinch)); return; }
+    if (!drag || pinch) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    const tn = performance.now(), ms = Math.max(8, tn - drag.t), first = !drag.moved; drag.moved = true; drag.x = e.clientX; drag.y = e.clientY; drag.t = tn; if (first) return;   // 剛超過門檻那一下不算，免得跳一格
+    M = rot(1, -dy * 0.006, rot(0, -dx * 0.006, M));
+    spinY = spinY * 0.6 + (dx * 0.006 / ms * 1000) * 0.4; spinP = spinP * 0.6 + (dy * 0.006 / ms * 1000) * 0.4;
+  });
+  const up = (e) => {
+    if (!pts.delete(e.pointerId)) return; if (pts.size) return;
+    const d = drag, two = pinch; drag = null; pinch = 0; idleAt = performance.now() + 250;
+    if (two || !d) { spinY = spinP = 0; return; }
+    if (d.moved) { const k = Math.exp(-(performance.now() - d.t) / 500); spinY = Math.max(-6, Math.min(6, spinY * k)); spinP = Math.max(-4, Math.min(4, spinP * k)); }
+    else if (e.type === "pointerup") talk();
+  };
+  stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  stage.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); talk(); } });
+  function talk() {   // 點球＝講話（正在念就先停）；這台不能用麥克風就打開對話打字
+    kick = 0.45; if (navigator.vibrate) navigator.vibrate(10);
+    if (micOk()) { unlockAudio(); $("mic").click(); } else { chat(true); $("text").focus(); }
+  }
+  let want = localStorage.getItem("jarvis_m_orb") !== "off";
+  function orbOn() {   // 對話畫面時停掉，省電
+    const show = want && !B.classList.contains("chat"); let ok = false;
+    try { ok = !!(window.ENTITY && ENTITY.set(show)); } catch {}
+    $("orb0").hidden = ok; $("ptSw").setAttribute("aria-checked", want);   // 不支援 WebGL2 或關掉：用靜態的光球
+  }
+  $("ptSw").onclick = () => { want = !want; localStorage.setItem("jarvis_m_orb", want ? "on" : "off"); orbOn(); };
+  measure(); orbOn();
+
+  // ---------- 狀態文字 ----------
+  const S = { idle: "STANDBY", thinking: "THINKING", working: "EXECUTING", waiting: "AWAITING YOU", offline: "OFFLINE" };
+  paintStat = function () {
+    const c = $("mic").className;
+    $("mstat").textContent = c === "rec" ? "LISTENING" : c === "wait" ? "RECOGNIZING" : speakingNow ? "SPEAKING" : hudStatus === "idle" && micOk() ? "TAP TO TALK" : S[hudStatus] || String(hudStatus).toUpperCase();
+  };
+  const ss = setStatus;
+  setStatus = function (s, d) {
+    ss(s, d); clearTimeout(setStatus.ct);   // 思考、執行來回切時不要一直換色
+    if (s === "working" && B.classList.contains("think")) setStatus.ct = setTimeout(() => B.classList.remove("think"), 1500); else B.classList.toggle("think", s === "thinking");
+    B.dataset.s = s === "offline" ? "offline" : ""; paintStat();
+  };
+  new MutationObserver(paintStat).observe($("mic"), { attributes: true, attributeFilter: ["class", "hidden"] });
+  // 球下面：最近一句回覆或通知，點一下看完整對話
+  const ad = add;
+  add = function (cls, text) { ad(cls, text); if (text && /^(assistant|ev$|ev error)/.test(cls)) $("msub").textContent = text.replace(/\s+/g, " ").slice(0, 160); };
+
+  // ---------- 下方滑出的面板 ----------
+  const TITLE = { today: "TODAY", todo: "TO-DO", sess: "SESSIONS", set: "SETTINGS" }, SN = { today: "", todo: "", sess: "", set: "" };
+  let cur = "", from = null;
+  const sn = (k, t) => { SN[k] = t; if (cur === k) $("shN").textContent = t; };
+  function sheet(k) {
+    if (!k) { B.classList.remove("sheet"); cur = ""; if ($("sheet").contains(document.activeElement)) document.activeElement.blur(); if (from) from.focus({ preventScroll: true }); from = null; return; }
+    from = document.activeElement; cur = k; $("shT").textContent = TITLE[k]; $("shN").textContent = SN[k];
+    for (const p of document.querySelectorAll(".pg")) p.classList.toggle("on", p.dataset.p === k);
+    $("sheet").style.removeProperty("--dy"); B.classList.add("sheet");
+    ({ today: loadCal, todo: loadTodos, sess: loadSess }[k] || (() => {}))();
+  }
+  for (const b of document.querySelectorAll("[data-sheet]")) b.onclick = () => sheet(b.dataset.sheet);
+  $("mset").onclick = () => sheet("set"); $("scrim").onclick = $("shX").onclick = () => sheet("");
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && cur) sheet(""); });
+  let sd = null; const sh = $("sheet"), hd = $("shead");   // 抓住標題往下拉＝關掉
+  hd.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; sd = { y: e.clientY, t: performance.now(), d: 0 }; hd.setPointerCapture(e.pointerId); sh.classList.add("drag"); });
+  hd.addEventListener("pointermove", (e) => { if (sd) { sd.d = Math.max(0, e.clientY - sd.y); sh.style.setProperty("--dy", sd.d + "px"); } });
+  const sup = () => { if (!sd) return; const v = sd.d / Math.max(1, performance.now() - sd.t); sh.classList.remove("drag"); if (sd.d > 110 || (sd.d > 24 && v > 0.6)) sheet(""); else sh.style.removeProperty("--dy"); sd = null; };
+  hd.addEventListener("pointerup", sup); hd.addEventListener("pointercancel", sup);
+
+  // ---------- 今日行事曆 ----------
+  function nextCard(tm, ti, lo, now) { const n = $("next"); n.classList.toggle("now", !!now); n.querySelector(".tm").textContent = tm; n.querySelector(".ti").textContent = ti; n.querySelector(".lo").textContent = lo || ""; n.querySelector(".lo").hidden = !lo; }
+  async function loadCal() {
+    let d = null; try { const r = await fetch("api/calendar/today"); if (r.ok) d = await r.json(); } catch {}
+    const L = $("mcalL"); L.replaceChildren();
+    const say = (t) => { L.append(el("div", "none", t)); nextCard("TODAY", t); sn("today", ""); };
+    if (!d) return say("讀不到行事曆");
+    if (!d.ok && d.reason === "auth") return say("Google 尚未授權");
+    const evs = d.events || [], now = Date.now();
+    if (!evs.length) return say(d.ok ? "今天沒有行程" : "讀不到行事曆");
+    const [, mo, day] = (d.date || "--").split("-"); sn("today", `${+mo || ""}/${+day || ""}　${evs.length} 個行程`);
+    let focus = null, nx = null;
+    for (const e of evs) {
+      const row = el("div", "ce"), tm = el("div", "tm"), body = el("div");
+      if (e.all_day) tm.textContent = "ALL DAY";
+      else { tm.append(hm(e.start), el("small", null, hm(e.end)));
+        const a = new Date(e.start).getTime(), b = new Date(e.end).getTime();
+        if (b <= now) row.classList.add("past"); else { if (a <= now) row.classList.add("now"); focus = focus || row; nx = nx || { e, live: a <= now }; } }
+      body.append(el("div", "ti", e.summary || "(無標題)")); if (e.location) body.append(el("div", "lo", e.location));
+      row.append(tm, body); L.append(row);
+    }
+    const all = evs.find((e) => e.all_day);
+    if (nx) nextCard(hm(nx.e.start), nx.e.summary || "(無標題)", nx.live ? "進行中，到 " + hm(nx.e.end) : nx.e.location, nx.live);
+    else if (all) nextCard("ALL DAY", all.summary || "(無標題)", all.location); else nextCard("TODAY", "今天的行程都結束了");
+    if (focus && cur === "today") L.scrollTop = Math.max(0, focus.offsetTop - L.offsetTop - 6);
+  }
+  // ---------- 待辦 ----------
+  let todos = [];
+  function num(id, n, small) { $(id).replaceChildren(String(n), ...(small ? [el("small", null, small)] : [])); }
+  function renderTodos() {
+    const L = $("mtodoL"), n = todos.filter((t) => !t.done).length; L.replaceChildren();
+    num("tTodo", n, "項"); sn("todo", todos.length ? `${n} 項未完成` : "");
+    if (!todos.length) { L.append(el("div", "none", "沒有待辦")); return; }
+    for (const t of todos) {
+      const row = el("div", "td" + (t.done ? " done" : "")), ck = el("button", "ck"), tx = el("div", "tx", t.text), rm = el("button", "rm", "×");
+      ck.setAttribute("aria-label", t.done ? "改成未完成" : "完成"); rm.setAttribute("aria-label", "刪除");
+      if (t.due) tx.append(el("span", "du", String(t.due).slice(5, 10).replace("-", "/")));
+      ck.onclick = tx.onclick = () => { t.done = !t.done; renderTodos(); act({ action: "toggle", id: t.id, done: t.done }); };
+      rm.onclick = () => { todos = todos.filter((x) => x !== t); renderTodos(); act({ action: "remove", id: t.id }); };
+      row.append(ck, tx, rm); L.append(row);
+    }
+  }
+  async function act(body) { try { const r = await post("api/todos", body); if (r.ok) { todos = (await r.json()).items || []; renderTodos(); } else loadTodos(); } catch { loadTodos(); } }
+  async function loadTodos() { try { const r = await fetch("api/todos"); if (r.ok) { todos = (await r.json()).items || []; renderTodos(); } } catch {} }
+  $("mtodoAdd").addEventListener("keydown", (e) => { if (e.key !== "Enter" || e.isComposing) return; const v = e.target.value.trim(); if (!v) return; e.target.value = ""; act({ action: "add", text: v }); });
+  // ---------- Claude session（含各主機的背景 session）；手機在背景時不抓 ----------
+  const SS = { working: ["WORKING", "#4fd8ff"], waiting: ["APPROVE", "#ffdf4d"], asking: ["REPLY", "#ff9f43"], blocked: ["BLOCKED", "#ff7ac6"], shelved: ["SHELVED", "#9a86c9"],
+    stuck: ["STUCK", "#ff5c5c"], failed: ["FAILED", "#ff5c5c"], gone: ["GONE", "#ff5c5c"], finished: ["DONE", "#7dff8a"], idle: ["IDLE", "#6b7a8f"] };
+  let sessItems = [];
+  const sessUI = sessList($("msessL"), { api: "api/sessions/board", get: () => sessItems, reload: () => loadSess(), alert: (t) => alert(t) });
+  async function loadSess() {
+    if (document.hidden) return;
+    try {
+      const r = await fetch("api/sessions/board"); if (!r.ok) return;
+      const j = await r.json(); if (sessUI.dragging) return;
+      const items = sessItems = j.items || [], n = (...k) => items.filter((x) => k.includes(x.state)).length, w = n("working"), q = n("waiting", "asking", "blocked");
+      num("tSess", q || w, q ? "待回覆" : "工作中"); $("tileS").classList.toggle("hot", !!q);
+      sn("sess", `${w} 工作中　${q} 待回覆　共 ${items.length}`);
+      if (!items.length) { $("msessL").replaceChildren(el("div", "none", "沒有 session")); return; }
+      $("msessL").replaceChildren(...items.map((x) => {
+        const [lb, col] = SS[x.state] || [x.state, "#888"], d = el("div", "s"), st = el("span", "st", lb), m = el("span", "m");
+        d.dataset.id = x.id; d.dataset.g = x.group; st.style.color = col;
+        const del = el("button", "sdel", "×"); del.type = "button"; del.setAttribute("aria-label", "刪除");
+        m.append(el("span", "nm", x.name), el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "")));
+        d.append(el("span", "sgrip", "⋮⋮"), m, st, del); return d;
+      }));
+    } catch {}
+  }
+  loadCal(); loadTodos(); loadSess(); whoSet(persona);
+  setInterval(loadSess, 30 * 1000); setInterval(loadCal, 5 * 60 * 1000); setInterval(loadTodos, 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadCal(); loadTodos(); loadSess(); } });
+})();
+</script>
+<script>
+/* 主人要求：介面不用 Emoji，全部換成 HUD 風格的單色符號。
+   畫面上任何文字（靜態、後來加的、歷史紀錄、canvas 上的字）顯示前都經過 hudText()；只改顯示，原始資料不變。 */
+(() => {
+  const MAP = {
+    "🎙":"◉","🎤":"◉","👂":"◉","🔊":"♪","🔉":"♪","🔈":"♪","🎧":"♪","🔇":"⊘","🔕":"⊘","🔔":"◬",
+    "🔴":"●","🟢":"●","🟡":"●","🟠":"●","🔵":"●","⚫":"●","⚪":"○","⏺":"●",
+    "✅":"✓","✔":"✓","☑":"✓","👍":"✓","❌":"✕","✖":"✕","❎":"✕","⛔":"⊘","🚫":"⊘","🛑":"■",
+    "🚨":"▲","⚠":"▲","❗":"!","❕":"!","❓":"?","❔":"?",
+    "⏸":"‖","⏹":"■","▶":"►","⏯":"►","⏭":"»","⏮":"«","⏩":"»","⏪":"«","🔄":"↻","🔁":"↻","🔃":"↻",
+    "🔐":"◈","🔒":"◈","🔓":"◇","🔑":"◈","🛰":"⌁","📡":"⌁","⚡":"ϟ","⛈":"ϟ",
+    "📎":"⎘","📞":"☏","☎":"☏","📱":"▯","💻":"▭","🖥":"▭","✉":"✉︎","📧":"✉︎","📨":"✉︎","📩":"✉︎","💬":"›","🗨":"›",
+    "☀":"☼","🌞":"☼","🌤":"◐","⛅":"◐","🌥":"◐","☁":"☁︎","🌫":"≋","🌦":"☂︎","🌧":"☂︎","☔":"☂︎","☂":"☂︎",
+    "🌨":"❄︎","❄":"❄︎","🌙":"☾","🌛":"☾","🌡":"↕",
+    "🖼":"▣","📷":"▣","📸":"▣","🎬":"►","🎥":"►","📹":"►","🎵":"♫","🎶":"♫","📄":"▤","📃":"▤","📁":"▤","📂":"▤","📝":"✎︎","✏":"✎︎",
+    "⬇":"↓","⬆":"↑","➡":"→","⬅":"←","↔":"↔︎","➤":"›",
+    "🧠":"◆","💡":"✦","⭐":"✦","🌟":"✦","✨":"✦","🎉":"✦","🚀":"»","🙏":"·",
+    "📊":"▥","📈":"▲","📉":"▼","🗓":"▦","📅":"▦","📆":"▦","⏰":"◷","⏱":"◷","⏲":"◷","⌛":"◷","⏳":"◷","🕐":"◷",
+    "🔍":"⌕","🔎":"⌕","💰":"$","💵":"$","🛒":"◫","🏠":"⌂","🔧":"⚙︎","🛠":"⚙︎","⚙":"⚙︎","🔗":"⎘","📌":"◆","📍":"◆",
+  };
+  const KEYS = new RegExp(Object.keys(MAP).sort((a, b) => b.length - a.length).map(k => k + "\\uFE0F?(?!\\uFE0E)").join("|"), "gu");
+  const LEFT = /(?:\p{Emoji_Presentation}|\p{Emoji_Modifier}|‍|⃣)️?\s?/gu;
+  const ANY = /[\p{Extended_Pictographic}\p{Emoji_Presentation}‍️]/u;
+  function hudText(s) {
+    if (typeof s !== "string" || !ANY.test(s)) return s;
+    return s.replace(KEYS, m => MAP[m.replace("️", "")] || "")
+            .replace(LEFT, "")
+            .replace(/️/g, "︎")
+            .replace(/(\p{Extended_Pictographic})(?!︎)/gu, "$1︎");  // 其餘符號強制用文字樣式（不上色）
+  }
+  window.hudText = hudText;
+  const SKIP = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT"]);
+  const ATTRS = ["title", "placeholder", "aria-label", "alt"];
+  function fixNode(n) {
+    if (n.nodeType === 3) {
+      if (n.parentNode && SKIP.has(n.parentNode.nodeName)) return;
+      const v = hudText(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v;
+    } else if (n.nodeType === 1 && !SKIP.has(n.nodeName)) {
+      for (const a of ATTRS) { const v = n.getAttribute(a); if (v) { const w = hudText(v); if (w !== v) n.setAttribute(a, w); } }
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let c; while ((c = w.nextNode())) { if (c !== n) fixShallow(c); }
+    }
+  }
+  function fixShallow(c) {
+    if (c.nodeType === 3) {
+      if (c.parentNode && SKIP.has(c.parentNode.nodeName)) return;
+      const v = hudText(c.nodeValue); if (v !== c.nodeValue) c.nodeValue = v;
+    } else if (c.nodeType === 1) {
+      for (const a of ATTRS) { const v = c.getAttribute(a); if (v) { const w = hudText(v); if (w !== v) c.setAttribute(a, w); } }
+    }
+  }
+  fixNode(document.body);
+  document.title = hudText(document.title);
+  new MutationObserver(ms => {
+    for (const m of ms) {
+      if (m.type === "characterData") fixShallow(m.target);
+      else if (m.type === "attributes") fixShallow(m.target);
+      else m.addedNodes.forEach(fixNode);
+    }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+  // canvas 上畫的字（圖譜的節點名稱等）
+  const ft = CanvasRenderingContext2D.prototype.fillText, st = CanvasRenderingContext2D.prototype.strokeText,
+        mt = CanvasRenderingContext2D.prototype.measureText;
+  CanvasRenderingContext2D.prototype.fillText = function (t, ...r) { return ft.call(this, hudText(String(t)), ...r); };
+  CanvasRenderingContext2D.prototype.strokeText = function (t, ...r) { return st.call(this, hudText(String(t)), ...r); };
+  CanvasRenderingContext2D.prototype.measureText = function (t) { return mt.call(this, hudText(String(t))); };
+})();
+
+// ---------- Gemini 模型（ask_gem）：下拉選單，選了就生效、重開也記得 ----------
+(async function gemSel() {
+  const sel = document.getElementById("gemSel"); if (!sel) return;
+  const load = async () => {
+    try {
+      const d = await (await fetch("api/gem/model")).json(); sel.textContent = "";
+      for (const m of d.models) { const o = document.createElement("option"); o.value = m; o.textContent = m.replace(/^gemini-/, ""); o.selected = m === d.model; sel.appendChild(o); }
+      sel.title = "Gemini 模型：" + d.model + "（換了就生效，不用重啟）";
+    } catch {}
+  };
+  sel.addEventListener("change", async () => {
+    const r = await fetch("api/gem/model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: sel.value }) }).catch(() => null);
+    if (!r || !r.ok) alert("換不了 Gemini 模型"); load();
+  });
+  load();
+})();
+</script>
+</body>
+</html>
