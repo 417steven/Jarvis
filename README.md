@@ -3,11 +3,18 @@
 自架的個人語音助理。用說的或打字下指令，它幫你管行事曆、信件、待辦、音樂，
 也能盯著你在各台機器上跑的 Claude Code session 和訓練工作，做完或卡住時主動告訴你。
 
-![桌面版介面](docs/screenshots/desktop.png)
+| Jarvis | Rebekah |
+|---|---|
+| <img src="docs/screenshots/desktop-jarvis.jpg" alt="桌面版，Jarvis 模式"> | <img src="docs/screenshots/desktop-rebekah.jpg" alt="桌面版，Rebekah 模式"> |
 
-<img src="docs/screenshots/mobile.png" alt="手機版介面" width="280">
+<p align="center"><img src="docs/screenshots/mobile-jarvis.jpg" alt="手機版，Jarvis" width="230"> <img src="docs/screenshots/mobile-rebekah.jpg" alt="手機版，Rebekah" width="230"> <img src="docs/screenshots/mobile-sessions.jpg" alt="手機版 session 清單" width="230"></p>
 
-> 截圖是示範模式（`/ui?demo`）的假資料，新聞和股價是公開資料。
+> 所有截圖都是假資料。
+
+- [能做什麼](#能做什麼)
+- [安裝教學](#安裝教學)：[準備](#步驟-1準備電腦) → [下載](#步驟-2下載和安裝) → [登入 Claude](#步驟-3登入-claude) → [設定](#步驟-4設定-env) → [啟動](#步驟-5啟動和打開介面) → [常駐](#步驟-6讓它一直跑) → [手機](#步驟-7在手機或別台電腦上用) → [Windows 程式](#步驟-8windows-桌面程式選配) → [其他服務](#步驟-9接上其他服務選配) → [常見問題](#常見問題)
+- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版)
+- [更新](#更新) · [目錄](#目錄) · [隱私](#隱私) · [注意](#注意)
 
 ## 能做什麼
 
@@ -24,30 +31,401 @@
 
 所有會花錢、對外送出或不可逆的動作，都要你按確認才會執行。
 
-## 需要什麼
+## 安裝教學
 
-- Linux 或 WSL2，Python 3.11 以上，`ffmpeg`、`tmux`
-- [Claude Code CLI](https://claude.com/claude-code)，並且已經登入（JARVIS 的大腦是 Claude Agent SDK）
-- 選配：`baresip`（網路電話，要放在指定的資料夾，見 SETUP.md）、Chrome／Chromium（背景瀏覽器）、各服務的金鑰（見 `.env.example`）
+必做的只有步驟 1 到 5，做完就能用。步驟 6 以後看需要。英文的完整參考（所有設定、多台主機、備援）在 [SETUP.md](SETUP.md)。
 
-## 安裝
+### 步驟 1：準備電腦
 
-從零開始的完整步驟（遠端主機、手機、常駐執行、疑難排解）寫在 [SETUP.md](SETUP.md)（英文）。最短的版本：
+需要 Linux，或 Windows 上的 WSL2；JARVIS 主程式不能直接在 Windows 或 macOS 上跑。
+
+- Python 3.11 以上
+- 硬碟：語音模型約 1.5 GB，另外加上 Python 套件
+- 顯示卡不是必要的，語音用 CPU 也能跑
+
+**Windows 使用者先裝 WSL**：用系統管理員身分開 PowerShell，執行下面這行，重開機後打開「Ubuntu」，之後的指令都在裡面打。
+
+```powershell
+wsl --install
+```
+
+**安裝需要的程式**（Ubuntu／Debian）：
 
 ```bash
-git clone <這個 repo> jarvis && cd jarvis
-python -m venv .venv && source .venv/bin/activate
+sudo apt update
+sudo apt install -y python3-venv git curl bzip2 openssl ffmpeg tmux
+python3 --version        # 要 3.11 以上
+```
+
+**安裝 Claude Code**，JARVIS 的大腦要靠它：
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+裝完重開一個終端機，`claude --version` 有印出版本就對了。
+
+### 步驟 2：下載和安裝
+
+```bash
+git clone https://github.com/417steven/jarvis.git
+cd jarvis
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-playwright install chromium          # 選配：browse_page 要用
-./scripts/download_voice_models.sh   # 本地語音模型，約 1.5 GB
-cp .env.example .env                 # 至少填 UI_TOKEN
+./scripts/download_voice_models.sh     # 語音模型，約 1.5 GB
+playwright install chromium            # 選配：讓它能自己開網頁查資料
+```
+
+- repo 是私人的時候，`git clone` 會要你登入有權限的 GitHub 帳號
+- 不下載語音模型也能用，只是不能說話，用打字的
+- Chromium 說缺系統套件時：`sudo .venv/bin/playwright install-deps chromium`
+
+### 步驟 3：登入 Claude
+
+先幫 JARVIS 開一個自己的登入資料夾，介面上的用量圓環才讀得到。在 `jarvis` 資料夾裡執行：
+
+```bash
+mkdir -p data/claude-config
+CLAUDE_CONFIG_DIR="$PWD/data/claude-config" claude
+```
+
+進去後輸入 `/login`，在瀏覽器完成登入，再用 `/exit` 離開。
+
+### 步驟 4：設定 `.env`
+
+```bash
+cp .env.example .env && chmod 600 .env
+python3 -c "import secrets; print(secrets.token_urlsafe(24))"    # 產生一串密碼
+echo "$PWD/data/claude-config"                                   # 印出步驟 3 的資料夾
+```
+
+用編輯器打開 `.env`（例如 `nano .env`），填這兩項：
+
+```ini
+UI_TOKEN=剛剛產生的那串密碼
+CLAUDE_CONFIG_DIR=剛剛印出的資料夾路徑
+```
+
+`UI_TOKEN` 是打開介面的密碼，有它就能指揮 JARVIS，不要給別人。其他設定都可以先空著，沒填的功能會自動停用。
+
+### 步驟 5：啟動和打開介面
+
+```bash
+source .venv/bin/activate      # 新開的終端機要先做這行
 python -m jarvis.main
 ```
 
-啟動後開 `http://127.0.0.1:8787/ui?token=<你的 UI_TOKEN>`。
-只想先看介面長什麼樣：先用上面的網址進去一次，再開 `http://127.0.0.1:8787/ui?demo`，會用假資料，不需要其他金鑰。
+用 Chrome 或 Edge 打開（把 `<UI_TOKEN>` 換成你的）：
 
-要讓它一直跑：`./scripts/start.sh`（在 tmux 裡啟動，掛掉會自己重啟）。
+```
+http://127.0.0.1:8787/ui?token=<UI_TOKEN>
+```
+
+第一次進去後瀏覽器會記住，之後開 `http://127.0.0.1:8787/ui` 就好。瀏覽器問麥克風時按「允許」。
+
+**確認成功**：在下面的輸入框打「你好」，它有回答，就裝好了。
+
+只想先看長什麼樣子：開 `http://127.0.0.1:8787/ui?demo`，會用假資料。
+
+### 步驟 6：讓它一直跑
+
+步驟 5 的終端機一關，JARVIS 就停了。先按 Ctrl+C 停掉它，再改用：
+
+```bash
+./scripts/start.sh             # 在背景跑，當掉會自己重開
+tmux attach -t jarvis-bot      # 想看它的輸出；按 Ctrl+B 再按 D 離開
+```
+
+想要開機就自動啟動，做成 systemd 服務，設定檔在 [SETUP.md 第 6 節](SETUP.md#6-keep-it-running)。兩種方式選一種。
+
+### 步驟 7：在手機或別台電腦上用
+
+JARVIS 預設只有本機連得到。**不要把 8787 直接開到網路上**，有密碼的人就能控制它。
+
+**別台電腦**：用 SSH 通道，麥克風也能用。在那台電腦執行下面這行，然後開步驟 5 的網址。
+
+```bash
+ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
+```
+
+**手機**：用 [Tailscale](https://tailscale.com/)（個人使用免費）。
+
+1. 跑 JARVIS 的電腦和手機都裝 Tailscale，登入同一個帳號
+2. 在跑 JARVIS 的電腦執行 `tailscale serve --bg 8787`，它會給你一個 `https://` 開頭的網址
+3. 把那個網址加上 `/m`，填進 `.env` 的 `MOBILE_URL`，重啟 JARVIS
+4. 在桌面版輸入 `/app` 拿到網址和一次性登入碼，用手機打開
+5. 用瀏覽器選單的「加入主畫面」，就會像 App 一樣
+
+### 步驟 8：Windows 桌面程式（選配）
+
+獨立視窗，在任何程式裡都能用快捷鍵叫 JARVIS。
+
+1. 把 repo 裡的 `desktop` 資料夾放到 Windows 電腦上，並裝好 [Python](https://www.python.org/downloads/)
+2. 在那個資料夾執行 `pip install pywebview`，然後 `pythonw jarvis_desktop.py`；想要單一的 `.exe` 就點兩下 `build_windows.bat`
+3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住
+
+同一個資料夾還有 `home_helper.py`，可以讓 JARVIS 操控那台電腦的瀏覽器和滑鼠鍵盤。預設關閉，要在視窗上按「允許」才會接受指令。細節在 [desktop/README.md](desktop/README.md)。
+
+### 步驟 9：接上其他服務（選配）
+
+需要哪個再做哪個，填在 `.env`，改完要重啟 JARVIS。密碼和金鑰可以用 `bash scripts/set_secret.sh <名稱>` 填，不會留在指令紀錄裡；它沒收錄的名稱（例如 `SIP_PASS`）就直接編輯 `.env`。
+
+| 功能 | 要填什麼 | 還要做 |
+|---|---|---|
+| Rebekah（第二位助理） | `GEMINI_API_KEY` | |
+| Google 行事曆、Gmail | 見下面 | `python scripts/google_login.py` |
+| Spotify（要 Premium） | `SPOTIFY_CLIENT_ID`、`SPOTIFY_CLIENT_SECRET` | 在 Spotify 後台登記 `SPOTIFY_REDIRECT_URI`，再跑 `python scripts/spotify_login.py` |
+| 打電話 | `SIP_USER`、`SIP_PASS`、`SIP_OWNER` | 手機裝 Linphone，登入 `SIP_OWNER`；JARVIS 這邊要裝 `baresip`，見 [SETUP.md](SETUP.md#phone-calls) |
+| 看別台電腦的 session 和 GPU | `SESSION_HOSTS`、`GPU_HOSTS`，例如 `local,server1` | 每台都要能 `ssh <名稱>` 免密碼登入 |
+| Telegram | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_OWNER_ID` | 跟 @BotFather 要 token，跟 @userinfobot 問自己的 ID |
+| 地圖、出門提醒 | `GOOGLE_MAPS_API_KEY`、`MAPS_HOME` | |
+| 更多搜尋來源 | `TAVILY_API_KEY` | 不填也能搜尋 |
+| 另一個大腦 | `LITELLM_BASE_URL`、`LITELLM_API_KEY`、`LITELLM_MODEL` | 模型選單會多一個選項 |
+
+<details>
+<summary><b>Google 行事曆和 Gmail 的步驟</b></summary>
+
+1. 到 [Google Cloud Console](https://console.cloud.google.com/) 建一個專案，啟用 **Google Calendar API** 和 **Gmail API**
+2. 設定 OAuth 同意畫面，把自己的帳號加進測試使用者
+3. 建立 OAuth 用戶端，類型選「電腦版應用程式」，下載的檔案存成 `data/client_secret.json`
+4. 執行 `python scripts/google_login.py`，打開它印出的連結，按同意
+
+跑 JARVIS 的電腦沒有瀏覽器時：第 4 步期間，在自己的電腦開著 `ssh -N -L 8790:localhost:8790 <帳號>@<那台電腦>`。
+
+登入一週後失效，是因為 OAuth 應用程式還在「測試中」。把它發布，再重新登入一次。
+
+</details>
+
+所有設定的說明在 [`.env.example`](.env.example) 和 [SETUP.md](SETUP.md)。
+
+### 常見問題
+
+| 狀況 | 怎麼辦 |
+|---|---|
+| 介面顯示 404 | 還沒登入：用帶 `?token=` 的網址開一次。`UI_TOKEN` 沒填或填錯也會這樣 |
+| 沒有回答，或說登入有問題 | 重做步驟 3，並確認 `.env` 的 `CLAUDE_CONFIG_DIR` 是同一個資料夾 |
+| 不能用麥克風 | 網址要是 `127.0.0.1`、`localhost` 或 `https://`，再檢查瀏覽器的網站權限 |
+| 不能說話，或它沒有聲音 | 確認跑過 `download_voice_models.sh`，也裝了 `ffmpeg` |
+| 啟動後馬上結束，代碼 75 | 已經有另一個 JARVIS 在用同一個 `data/` |
+| 看不到某台主機 | 在 JARVIS 的電腦上跑 `ssh <名稱> true`，不能跳出任何詢問 |
+| 其他 | 看 `data/logs/` 裡的 log |
+
+## 功能教學
+
+### 1. 認識畫面
+
+<img src="docs/screenshots/desktop-guide.jpg" alt="桌面版各區塊的編號">
+
+| | 區塊 | 做什麼 |
+|---|---|---|
+| 1 | JARVIS OPS | 搜尋中間的節點；點節點看內容 |
+| 2 | 時間、天氣 | |
+| 3 | 正在播放 | Spotify 的歌、切歌、音量 |
+| 4 | PROJECTS | 照專案整理的 session 和用量 |
+| 5 | NEWS | 台灣／國際新聞，點標題打開原文 |
+| 6 | SESSIONS | 各台電腦上的 Claude Code session 和狀態 |
+| 7 | 粒子球 | JARVIS 的記憶、主機和工具。它說話時會跟著聲音動 |
+| 8 | TODAY | 行事曆，左右箭頭換日期 |
+| 9 | 圓環 | 按住說話；滑鼠移上去有設定 |
+| 10 | TO-DO | 待辦清單 |
+| 11 | ACTIVITY | 對話和 JARVIS 做過的事 |
+| 12 | MARKETS | 台股、美股和短期預測 |
+| 13 | DEVICES | 每台主機每張顯示卡的使用率和記憶體 |
+| 14 | 工具列 | 節點顯示、系統檢查、Skills、版面、網格、全螢幕 |
+| 15 | 輸入列 | 打字、附檔案、切換助理、手勢控制 |
+
+### 2. 說話和打字
+
+三種方式都可以：
+
+- **叫名字**：把圓環選單的 WAKE WORD 打開，說「Jarvis，今天有什麼行程？」。它講完會再聽幾秒，可以直接接著說
+- **按住說話**：按住圓環，或按住 Alt+J（Jarvis）、Alt+K（Rebekah），放開就送出，按 Esc 取消。裝了 Windows 桌面程式的話，在任何視窗都能按
+- **打字**：在下面的輸入列，Enter 送出，Ctrl+Enter 換行
+
+它說話時直接開口就能打斷。圓環的樣子就是它目前的狀態：
+
+<img src="docs/screenshots/voice-states.jpg" alt="圓環的四種狀態：待命、正在聽、思考中、做事中" width="860">
+
+滑鼠移到圓環上會展開選單，可以換 Jarvis 和 Rebekah 的模型、開關喚醒詞、換語音辨識引擎、看 Google 授權：
+
+<img src="docs/screenshots/hud-menu.jpg" alt="圓環選單" width="420">
+
+圓環外圈是用量，滑鼠移上去看數字。也可以打 `/model` 換模型：AUTO 會自己挑，簡單的問題用快的模型。
+
+### 3. Jarvis 和 Rebekah
+
+| | Jarvis | Rebekah |
+|---|---|---|
+| 大腦 | Claude | Gemini |
+| 顏色 | 琥珀色 | 紫色 |
+| 適合 | 做事：行程、信件、session、檔案、音樂、電話 | 聊天、問問題、上網查資料 |
+
+- **換人**：直接叫名字，或按輸入列的 JARVIS／REBEKAH 按鈕，整個畫面會跟著換色
+- 兩位共用技能和最近的對話，換人不用重講
+- 需要實際動手的事，Rebekah 會轉給 Jarvis
+- 也可以跟 Jarvis 說「幫我問 Rebekah …」，由她用自己的聲音回答
+
+<img src="docs/screenshots/voice-states-rebekah.jpg" alt="Rebekah 的待命、正在聽、思考中" width="640">
+
+### 4. 確認卡片
+
+會對外送出、花錢或不能復原的動作，例如寄信、改行程、傳話給 session，都會先跳出紅色卡片，按「執行」才會做，用說的回答也可以。
+
+<img src="docs/screenshots/approval.jpg" alt="兩張確認卡片，第一張可以直接改內容" width="620">
+
+傳話給 session 的卡片可以直接改內容再送出。卡片擋到畫面時，拖曳標題移開。
+
+### 5. Session
+
+SESSIONS 面板列出每台電腦上的 Claude Code session：
+
+| 狀態 | 意思 |
+|---|---|
+| APPROVE | 在等你允許某個動作 |
+| REPLY | 在等你回覆 |
+| WORKING | 正在做 |
+| DONE／FAILED | 做完了／失敗了 |
+| IDLE | 閒著 |
+| SHELVED | 你說先不處理 |
+
+做完、失敗或需要你時，JARVIS 會主動說。左邊的點可以拖曳排序，右邊的 × 是刪除。
+
+**跟 session 對話**：點任何一個 session，跳出對話視窗。可以打字，也可以按住右下角的光球說話。它在等你選擇時，選項會直接出現在裡面。
+
+| Jarvis | Rebekah |
+|---|---|
+| <img src="docs/screenshots/session-chat.jpg" alt="session 對話視窗"> | <img src="docs/screenshots/session-chat-rebekah.jpg" alt="Rebekah 配色的 session 對話視窗"> |
+
+**開新的 session**：按 SESSIONS 標題旁的「＋」，選電腦、模型，寫任務，按「開始」。名稱可以讓 Jarvis 取。用說的也行：「在 server1 開一個 session，幫我加優惠碼欄位」。
+
+<img src="docs/screenshots/new-session.jpg" alt="新增 session 的視窗" width="420">
+
+### 6. 專案
+
+PROJECTS 把 session 照專案分好。點一個專案，可以看摘要、每個 session 的狀態和用掉多少 token，在等你的可以直接在這裡回答。分錯的用右邊的選單換專案。
+
+<img src="docs/screenshots/project-page.jpg" alt="專案頁面" width="760">
+
+### 7. Worktree
+
+Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓幾個 session 同時改，互不影響。
+
+- **開始**：跟 Jarvis 說「用 worktree 開兩個 session，各做一版」
+- **看改動**：按 SESSIONS 上的 WORKTREES，紅色是刪掉的、綠色是新增的
+- **寫意見**：點某一行寫下意見，按「傳意見給 session」，它會照著改
+- **結束**：滿意就按「合併」，不要就按「刪除」
+
+<img src="docs/screenshots/worktrees.jpg" alt="worktree 的改動" width="760">
+
+### 8. 技能和指令
+
+技能告訴 JARVIS 某類事情該怎麼做，檔案是 `data/skills/` 裡的 Markdown。說「幫我新增一個技能，…」它就會自己寫。
+
+打 `/skills` 或按工具列的 Skills，設定每個技能什麼時候用：**預設開啟**（一直套用）、**自動**（講到相關的事才用）、**手動**（打指令才用）。
+
+<img src="docs/screenshots/skills.jpg" alt="SKILLS 面板" width="640">
+
+在輸入列打 `/` 會跳出選單，上下鍵選，Enter 送出：
+
+<img src="docs/screenshots/slash-menu.jpg" alt="斜線指令選單" width="760">
+
+| 系統指令 | |
+|---|---|
+| `/model` | 看或換大腦 |
+| `/usage` | 用量 |
+| `/skills` | 技能設定 |
+| `/memory` | 看它記住了什麼 |
+| `/path <關鍵字>` | 找最近的檔案存在哪 |
+| `/app` | 手機版網址和登入碼 |
+| `/cancel` | 停下還沒處理完的訊息 |
+| `/compact`、`/reset` | 整理對話、清掉短期上下文（長期記憶都會留著） |
+| `/report` | 回報問題給開發 JARVIS 的 session（要先設定 `DEV_TALK_SESSION`） |
+| `/update` | 檢查和安裝新版 |
+
+### 9. 檔案
+
+- **給它檔案**：按輸入列的「＋」、拖進視窗，或直接貼上截圖，然後說要做什麼
+- **它給你檔案**：會跳出 FILES 視窗，圖片、PDF、Word、Markdown 可以直接看，也能下載
+
+<img src="docs/screenshots/file-preview.jpg" alt="檔案預覽" width="480">
+
+### 10. 音樂
+
+接好 Spotify 後，說「放點適合寫程式的音樂」「下一首」「小聲一點」。也可以問「這是什麼歌？」，它會聽外面的音樂認歌。
+
+在正在播放的面板（畫面圖的 3），按住 CD 順時針轉是快轉，逆時針是倒轉；旁邊是上一首、循環、下一首和音量。
+
+### 11. 行事曆、待辦、股市、裝置、新聞
+
+- **行事曆**：「下週三下午兩點加一個會議」。改動前會跳確認卡片
+- **待辦**：在 TO-DO 最下面打字，或說「提醒我明天買車票」。左邊的點可以拖曳排序
+- **股市**：在 MARKETS 輸入代號，例如 `2330`、`AAPL`。點一檔看走勢；黃色是模型預測，僅供參考
+- **裝置**：DEVICES 用綠、黃、橘、紅表示忙碌程度。可以問「哪張卡有空？」「server2 的第一張卡在跑什麼？」
+- **新聞**：NEWS 上方切換台灣或國際
+
+### 12. 電話
+
+設定好網路電話後，JARVIS 可以打到你手機的 Linphone，你也能打給它。走網路，不用電話費。
+
+- 「模型訓練完打給我」
+- 「每天早上八點打給我，報今天的行程」
+- 「明天早上八點前不要打給我」（你自己設的定時電話照打）
+
+用說的設定就好，也可以打 `/callme`。
+
+### 13. 手勢控制
+
+按輸入列的手掌圖示，用鏡頭控制畫面。影像只在你的電腦上處理，不會上傳。
+
+| 手勢 | 動作 |
+|---|---|
+| 左手移動 | 移動游標 |
+| 右手捏食指／捏中指 | 左鍵／右鍵 |
+| 右手握拳 | 拖曳 |
+| 伸兩指上下 | 捲動 |
+| 伸兩指往右揮／往左揮 | 上一頁／下一頁 |
+| 兩手捏住，拉開或靠近 | 縮放 |
+
+再按一次會切到「桌面」模式，可以控制整台電腦，這要裝 Windows 桌面程式。
+
+### 14. 排版和全螢幕
+
+按工具列的「版面」：拖曳方塊移動，拖右下角的黃點改大小，按「完成」存起來，「重設」回到原本的樣子。先開「網格」會自動對齊。
+
+<img src="docs/screenshots/layout-edit.jpg" alt="版面編輯模式" width="860">
+
+跳出來的視窗也都能拖曳標題移動、拖右下角改大小，在標題點兩下會回到預設位置。按 F11 或工具列的「全螢幕」進入全螢幕。
+
+### 15. 系統檢查
+
+按「系統檢查」，或說「system check」，會逐項檢查大腦、語音、Google、每台主機、電話、硬碟和額度，並標出有問題的地方。
+
+<img src="docs/screenshots/system-check.jpg" alt="系統檢查結果" width="420">
+
+工具列的「粒子」可以換成這張圖的樣子，省一點效能。
+
+### 16. 手機版
+
+網址是 `/m`，安裝方式見[步驟 7](#步驟-7在手機或別台電腦上用)。上方切換 Jarvis 和 Rebekah，點麥克風說話，點卡片打開行程、待辦、session 和對話。
+
+| Jarvis | Rebekah | 跟 Jarvis 對話 |
+|---|---|---|
+| <img src="docs/screenshots/mobile-jarvis.jpg" alt="Jarvis" width="230"> | <img src="docs/screenshots/mobile-rebekah.jpg" alt="Rebekah" width="230"> | <img src="docs/screenshots/mobile-chat-jarvis.jpg" alt="跟 Jarvis 對話" width="230"> |
+
+| 跟 Rebekah 對話 | 今天的行程 | 待辦 |
+|---|---|---|
+| <img src="docs/screenshots/mobile-chat-rebekah.jpg" alt="跟 Rebekah 對話" width="230"> | <img src="docs/screenshots/mobile-today.jpg" alt="今天的行程" width="230"> | <img src="docs/screenshots/mobile-todo.jpg" alt="待辦" width="230"> |
+
+| Session 清單 | 跟 session 對話 | 開新的 session |
+|---|---|---|
+| <img src="docs/screenshots/mobile-sessions.jpg" alt="Session 清單" width="230"> | <img src="docs/screenshots/mobile-session-chat.jpg" alt="跟 session 對話" width="230"> | <img src="docs/screenshots/mobile-new-session.jpg" alt="開新的 session" width="230"> |
+
+| 設定 |
+|---|
+| <img src="docs/screenshots/mobile-settings.jpg" alt="設定" width="230"> |
+
+手機版沒有專案、Worktree、技能和手勢的畫面，這些請用桌面版，或直接用說的。
 
 ## 更新
 
@@ -64,30 +442,6 @@ cd jarvis && ./scripts/update.sh
 - Windows 桌面程式要在那台電腦另外更新：到 Releases 下載 `JARVIS-desktop-update.zip`，解壓縮後點兩下 `update_desktop.bat`
 
 每一版改了什麼：[CHANGELOG.md](CHANGELOG.md)
-
-## 設定
-
-全部在 `.env`，每一項的說明寫在 `.env.example`。只有 `UI_TOKEN` 必填，其他功能沒填就自動停用。
-
-| 功能 | 要填什麼 | 之後要做 |
-|---|---|---|
-| Telegram | `TELEGRAM_BOT_TOKEN`、`TELEGRAM_OWNER_ID` | |
-| 行事曆、Gmail | 把 OAuth 用戶端存成 `data/client_secret.json` | `python scripts/google_login.py` |
-| Rebekah | `GEMINI_API_KEY` | |
-| Spotify | `SPOTIFY_CLIENT_ID`、`SPOTIFY_CLIENT_SECRET` | `python scripts/spotify_login.py` |
-| 網路電話 | `SIP_USER`、`SIP_PASS`、`SIP_OWNER` | 手機裝 Linphone，登入 `SIP_OWNER` 那個帳號 |
-| 另一個大腦（LiteLLM 閘道） | `LITELLM_BASE_URL`、`LITELLM_API_KEY`、`LITELLM_MODEL` | 模型選單會多一個 QWEN |
-| 地圖 | `GOOGLE_MAPS_API_KEY`、`MAPS_HOME` | |
-| 遠端主機 | `SESSION_HOSTS`、`GPU_HOSTS` | 每台都要能 `ssh <名稱>` 免密碼登入 |
-
-密碼和金鑰建議用 `./scripts/set_secret.sh <名稱>` 填，不會留在 shell 紀錄裡。
-
-## 桌面 App 和家用電腦操控
-
-`desktop/` 裡是 Windows 用的兩個小程式，說明在 [`desktop/README.md`](desktop/README.md)：
-
-- `jarvis_desktop.py`：獨立視窗的 JARVIS 介面，支援全域快捷鍵（Alt+J／Alt+K 按住說話）和鏡頭手勢
-- `home_helper.py`：讓 JARVIS 操控這台電腦的瀏覽器和滑鼠鍵盤。預設關閉，要在視窗上按「允許」才會接受指令
 
 ## 目錄
 
