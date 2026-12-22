@@ -223,6 +223,8 @@ async def main() -> int:
     tasks.append(asyncio.create_task(autocompact.watch()))  # 啟動時／閒置時／關掉介面後自動整理對話
     from . import callrules
     tasks.append(asyncio.create_task(callrules.run(session_report)))  # 主人自訂的電話規則
+    from . import skillsync
+    tasks.append(asyncio.create_task(skillsync.watch()))  # 勾了「Session 也用」的 skill 同步到各台的 Claude Code
     tasks.append(asyncio.create_task(alerts.run()))  # 定時提醒、行程前提醒  # 先把本地語音模型載入，第一次說話才不會等
     try:
         await api.serve()  # Ctrl+C / SIGTERM 會讓這行結束

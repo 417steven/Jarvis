@@ -151,6 +151,15 @@ def prepare(name: str, description: str, keywords, steps: str, force: bool = Fal
     return {"name": slug, "description": desc, "keywords": kws, "steps": steps, "exists": exists}
 
 
+def _changed() -> None:
+    """skill 有變：同步給各台 session（skillsync 會自己判斷要不要送）。"""
+    try:
+        from . import skillsync
+        skillsync.kick()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def write(s: dict) -> dict:
     DIR.mkdir(parents=True, exist_ok=True)
     p, old = DIR / f"{s['name']}.md", _old(s["name"])
@@ -165,6 +174,7 @@ def write(s: dict) -> dict:
                    + (f"指令：{cmd}\n" if cmd else "") + (f"套用：{mode}\n" if mode else "") +
                    f"更新：{time.strftime('%Y-%m-%d')}\n---\n{s['steps']}\n", encoding="utf-8")
     tmp.replace(p)
+    _changed()
     return {"name": s["name"], "status": "updated" if existed else "created"}
 
 
@@ -182,6 +192,7 @@ def set_mode(name: str, mode: str) -> dict:
     tmp = p.with_suffix(".tmp")
     tmp.write_text("\n".join(lines) + sep + body, encoding="utf-8")
     tmp.replace(p)
+    _changed()
     return {"name": p.stem, "mode": mode, "meaning": MODE_NAME[mode]}
 
 
@@ -208,6 +219,7 @@ def delete(name: str) -> dict:
         raise ValueError(f"沒有叫「{name}」的 skill")
     _old(p.stem).parent.mkdir(exist_ok=True)
     p.replace(_old(p.stem))
+    _changed()
     return {"name": p.stem, "status": "deleted"}
 
 
@@ -223,6 +235,7 @@ def restore(name: str) -> dict:
         old.unlink()
     else:
         old.write_bytes(cur)
+    _changed()
     return {"name": p.stem, "status": "restored"}
 
 
@@ -301,7 +314,8 @@ def match(text: str) -> list[tuple[bool, dict]]:
     return [(strong, s) for strong, _, s in got]
 
 
-RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start", "report", "path", "paths", "update"}
+RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start", "report", "path", "paths", "update", "windows", "window",
+            "settings", "connect", "3d", "particles", "grid", "fullscreen", "glow", "labels", "center", "layout", "check", "reload"}  # 桌面版介面的指令
 
 
 def slash(text: str) -> tuple[str, str]:

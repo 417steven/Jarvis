@@ -293,21 +293,24 @@ def explain_ssh_error(err: str) -> str:
 # ---------------- 視窗 ----------------
 
 PAGE_CSS = """
-body{margin:0;height:100vh;display:grid;place-items:center;background:#04060c;color:#d8e2f0;
+body{margin:0;height:100vh;display:grid;place-items:center;background:#04060c;color:#f0e4d6;
 font:14px/1.5 "Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
-.box{width:min(520px,92vw);background:rgba(10,14,24,.9);border:1px solid rgba(120,160,220,.18);border-radius:12px;padding:26px 28px}
-h1{margin:0 0 4px;font:700 16px ui-monospace,Consolas,monospace;letter-spacing:.2em;color:#7df9ff}
-.sub{color:#7d8aa3;font-size:12px;margin-bottom:18px}
-label{display:block;margin:12px 0 4px;font-size:12px;color:#9aa7bd}
-input,select{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:7px;border:1px solid rgba(120,160,220,.22);
-background:#070a12;color:#d8e2f0;font:13px Consolas,ui-monospace,monospace;outline:none}
-input:focus,select:focus{border-color:rgba(125,249,255,.5)}
-.hint{color:#6b778d;font-size:11px;margin-top:3px}
-button{margin-top:20px;width:100%;padding:11px;border-radius:8px;border:1px solid rgba(125,249,255,.4);
-background:rgba(125,249,255,.12);color:#7df9ff;font:600 13px ui-monospace,Consolas,monospace;letter-spacing:.1em;cursor:pointer}
+.box{position:relative;width:min(520px,92vw);max-height:92vh;overflow:auto;box-sizing:border-box;background:rgba(18,12,6,.92);
+border:1px solid rgba(255,155,66,.35);border-radius:12px;padding:26px 28px;box-shadow:0 0 40px rgba(255,155,66,.12)}
+h1{margin:0 0 4px;font:700 16px ui-monospace,Consolas,monospace;letter-spacing:.2em;color:#ff9b42}
+.sub{color:#b09a84;font-size:12px;margin-bottom:18px}
+label{display:block;margin:12px 0 4px;font-size:12px;color:#c9b39c}
+input,select{width:100%;box-sizing:border-box;padding:9px 10px;border-radius:7px;border:1px solid rgba(255,155,66,.25);
+background:#0c0804;color:#f0e4d6;font:13px Consolas,ui-monospace,monospace;outline:none}
+input:focus,select:focus{border-color:rgba(255,155,66,.7)}
+.hint{color:#8f7b67;font-size:11px;margin-top:3px}
+button{margin-top:20px;width:100%;padding:11px;border-radius:8px;border:1px solid rgba(255,155,66,.5);
+background:rgba(255,155,66,.14);color:#ff9b42;font:600 13px ui-monospace,Consolas,monospace;letter-spacing:.1em;cursor:pointer}
+button:hover{background:rgba(255,155,66,.24)}
+.x{position:absolute;top:16px;right:18px;width:auto;margin:0;padding:4px 12px;font:12px "Segoe UI",system-ui,sans-serif;letter-spacing:0}
 .err{white-space:pre-wrap;background:rgba(255,92,92,.08);border:1px solid rgba(255,92,92,.35);color:#ffb4b4;
 border-radius:8px;padding:12px;font:12px Consolas,monospace;margin-top:14px;max-height:220px;overflow:auto}
-.ring{width:64px;height:64px;border-radius:50%;border:3px solid rgba(125,249,255,.15);border-top-color:#7df9ff;
+.ring{width:64px;height:64px;border-radius:50%;border:3px solid rgba(255,155,66,.15);border-top-color:#ff9b42;
 animation:s 1s linear infinite;margin:0 auto 16px}@keyframes s{to{transform:rotate(360deg)}}
 .c{text-align:center}
 """
@@ -381,8 +384,9 @@ class MobileRelay(Relay):
 def settings_html(cfg: dict, error: str = "") -> str:
     e = lambda s: (str(s or "")).replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")  # noqa: E731
     err = f'<div class="err">{e(error)}</div>' if error else ""
+    back = '<button class="x" onclick="back()" title="不改設定，回到 JARVIS（Esc）">close</button>' if config_ready(cfg) else ""
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>{PAGE_CSS}</style></head><body>
-<div class="box"><h1>J.A.R.V.I.S.</h1><div class="sub">連線到 server 上的 JARVIS</div>
+<div class="box">{back}<h1>J.A.R.V.I.S.</h1><div class="sub">連線到 server 上的 JARVIS</div>
 <label>連線方式</label>
 <select id="mode" onchange="sw()"><option value="direct">直接連線（NetBird，建議）</option>
 <option value="ssh">SSH 通道（連不到時用，要金鑰登入）</option></select>
@@ -416,6 +420,8 @@ function go(){{const v=id=>document.getElementById(id).value.trim();
 window.pywebview.api.connect({{mode:v('mode'),ssh_target:v('ssh_target'),ssh_jump:v('ssh_jump'),ssh_port:v('ssh_port'),
 remote_port:parseInt(v('remote_port'))||{DEFAULT_REMOTE_PORT},direct_url:v('direct_url'),token:v('token'),
 relays:v('relays'),relay_target:v('relay_target'),mobile_port:v('mobile_port')}});}}
+function back(){{window.pywebview.api.reconnect();}}
+document.addEventListener('keydown',ev=>{{if(ev.key==='Escape'&&document.querySelector('.x'))back();}});
 </script></body></html>"""
 
 
@@ -437,7 +443,7 @@ INJECT_JS = r"""
   if (document.getElementById('__jd')) return;
   const b=document.createElement('div'); b.id='__jd'; b.textContent='⚙'; b.title='連線設定';
   b.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99;width:34px;height:34px;display:grid;place-items:center;'+
-    'border-radius:50%;background:rgba(10,14,24,.85);border:1px solid rgba(120,160,220,.2);color:#7d8aa3;cursor:pointer;font-size:16px';
+    'border-radius:50%;background:rgba(18,12,6,.85);border:1px solid rgba(255,155,66,.3);color:#ff9b42;cursor:pointer;font-size:16px';
   b.onclick=()=>window.pywebview.api.open_settings();
   document.body.appendChild(b);
   const bar=document.createElement('div'); bar.id='__jdbar';

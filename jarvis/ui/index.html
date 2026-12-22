@@ -63,12 +63,25 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 
   /* 上方中間 */
   /* 工具列：右下角，聊天紀錄的正下方 */
-  #toolbar { right: 14px; bottom: 16px; width: var(--feedW); display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); container-type: inline-size; grid-auto-rows: minmax(22px, 1fr); gap: 6px; padding: 9px; }
-  #toolbar button, #toolbar #__jd { display: flex !important; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 0; background: transparent !important; border: 1px solid var(--line) !important; color: var(--text) !important; border-radius: 6px !important; padding: 3px 4px; font: 12px/1.2 var(--sans) !important; white-space: nowrap; cursor: pointer; }
-  #toolbar #__jd { position: static !important; width: auto !important; height: auto !important; }
+  #toolbar { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); container-type: inline-size; grid-auto-rows: 36px; gap: 8px; padding: 14px; flex: 1; min-height: 0; overflow: auto; align-content: start; }
+  #dock { position: fixed; right: 14px; bottom: 16px; z-index: 40; display: flex; gap: 8px; }
+  #wrenchBtn { position: fixed; top: 18px; right: 22px; z-index: 45; }
+  #dock button, #wrenchBtn { width: 38px; height: 38px; display: grid; place-items: center; padding: 0; border-radius: 50%; cursor: pointer; background: rgba(6, 12, 20, .85); border: 1px solid var(--line); transition: border-color .15s, background .15s; }
+  #dock button:hover, #dock button.on, #wrenchBtn:hover { border-color: rgba(var(--ac), .7); background: rgba(var(--ac), .14); }
+  #dock button[hidden], #wrenchBtn[hidden] { display: none; }
+  #dock svg, #wrenchBtn svg { width: 18px; height: 18px; fill: none; stroke: rgb(var(--ac)); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #__jd { display: none !important; }
+  #setp { position: fixed; right: 14px; bottom: 64px; width: min(420px, 94vw); max-height: min(420px, 76vh); z-index: 999; display: flex; flex-direction: column; color: var(--text);
+    background: rgba(6, 14, 22, .97); border: 1px solid rgba(var(--ac), .45); border-radius: 12px; box-shadow: 0 0 40px rgba(var(--ac), .22); }
+  #setp[hidden] { display: none; }
+  #setp .whd { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi); letter-spacing: .18em; color: var(--cyan); }
+  #setp .whd span { flex: 1; }
+  #setp .whd button { cursor: pointer; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 6px; padding: 4px 10px; font: 12px var(--sans); letter-spacing: 0; }
+  #layHint button { margin-left: 8px; cursor: pointer; background: rgba(255, 223, 77, .12); border: 1px solid rgba(255, 223, 77, .5); color: var(--amber); border-radius: 5px; padding: 1px 9px; font: 12px var(--sans); }
+  #toolbar button { display: flex !important; align-items: center; justify-content: center; gap: 5px; min-width: 0; min-height: 0; background: transparent !important; border: 1px solid var(--line) !important; color: var(--text) !important; border-radius: 6px !important; padding: 3px 4px; font: 12px/1.2 var(--sans) !important; white-space: nowrap; cursor: pointer; }
   #toolbar svg { flex: none; width: 13px; height: 13px; fill: none; stroke: rgb(var(--ac)); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  @container (max-width: 310px) { #toolbar svg { display: none; } }
-  #toolbar button:hover, #toolbar #__jd:hover { border-color: rgba(var(--ac), .5) !important; }
+  @container (max-width: 230px) { #toolbar svg { display: none; } }
+  #toolbar button:hover { border-color: rgba(var(--ac), .5) !important; }
 
   #hubs .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #hubs .nm small { margin-left: 7px; color: var(--muted); font: 500 9.5px var(--scifi); letter-spacing: .06em; }
@@ -192,6 +205,8 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #slash .it i { flex: 0 0 auto; font-style: normal; color: var(--text); }
   #slash .it span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #slash .it.on, #slash .it:hover { background: rgba(var(--ac), .16); }
+  #slash .it.sys b { color: #6cc8ff; } #slash .it.sys.on, #slash .it.sys:hover { background: rgba(108, 200, 255, .14); }   /* 系統指令用藍色，跟 skill（主題色）分開 */
+  #slash .it em { flex: 0 0 auto; margin-left: auto; padding-left: 8px; font: 10px var(--mono); font-style: normal; letter-spacing: .08em; color: rgba(var(--ac), .7); } #slash .it.sys em { color: rgba(108, 200, 255, .75); }
   /* 全螢幕和桌面程式的 ⚙ 設定：都收進右下角的工具列 */
   #fsBtn .out, #fsBtn.on .in { display: none; } #fsBtn.on .out { display: inline; }
   #gestBtn { white-space: nowrap; } #gestBtn svg { width: 19px; height: 19px; vertical-align: -5px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -415,7 +430,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #sessp .h { grid-column: 3 / 5; font: 10.5px var(--mono); color: var(--muted); }
   #sessp .dt { grid-column: 1 / 5; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #sessp .na { color: var(--muted); font-size: 11.5px; }
-  #gpu { bottom: 96px; right: 14px; width: var(--feedW); max-height: calc(44vh - 110px); }
+  #gpu { bottom: 64px; right: 14px; width: var(--feedW); max-height: calc(44vh - 110px); }
   #gpu .bd { padding: 6px 10px 8px; }
   .gh { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: center; padding: 8px 2px; border-top: 1px solid rgba(var(--ac), .08); }
   .gh:first-child { border-top: none; }
@@ -553,7 +568,10 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <div id="hubs"></div>
 </div>
 
-<div id="toolbar" class="panel">
+<button type="button" id="wrenchBtn" class="dockb" hidden title="連線設定：JARVIS 網址和 token（也可以打 /connect）"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></button>
+<div id="dock"><button type="button" id="gearBtn" title="設定（也可以打 /settings）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
+<div id="setp" role="dialog" aria-label="設定" hidden><div class="whd"><span>SETTINGS</span><button type="button" data-a="close">close</button></div>
+<div id="toolbar">
   <button id="fit"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg><span>置中</span></button>
   <button id="labels"><svg viewBox="0 0 24 24"><path d="M4 4h8l8 8-8 8-8-8z"/><path d="M8.5 8.5h.01"/></svg><span>標籤</span></button>
   <button id="reload"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v4.5h-4.5"/></svg><span>重新整理</span></button>
@@ -562,13 +580,14 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <button id="entBtn" title="粒子本體：節點包在流動的粒子裡（關掉＝原本的金色點雲）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 3v.01M12 21v.01M3 12h.01M21 12h.01M5.6 5.6h.01M18.4 5.6h.01M5.6 18.4h.01M18.4 18.4h.01"/></svg><span>粒子</span></button>
   <button id="sysBtn" title="系統檢查：各台主機、Google、語音、額度、session…（也可以說「system check」；右鍵＝叫出清單和「All clear.」調位置大小）"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系統檢查</span></button>
   <button id="sklBtn" title="看全部 skill 的功能，設定哪些預設開啟（也可以打 /skills）"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Skills</span></button>
+  <button id="wpkBtn" title="選要顯示哪些框（也可以打 /windows）"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9h18M6.5 7h.01M9.5 7h.01"/></svg><span>視窗</span></button>
   <button id="layBtn" title="拖曳調整版面"><svg viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19z"/></svg><span>版面</span></button>
   <button id="layReset" hidden title="回到預設版面"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 3v4.5h4.5"/></svg><span>重設</span></button>
   <button id="gridBtn" title="顯示網格（小格 20px、大格 100px、中線）；開著的時候拖曳版面會對齊網格"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16"/></svg><span>網格</span></button>
   <button type="button" id="fsBtn" title="全螢幕（F11）"><svg viewBox="0 0 24 24"><path class="in" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="out" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg><span>全螢幕</span></button>
-</div>
+</div></div>
 <div id="gridOv"></div>
-<div id="layHint" hidden>拖曳框框移動 · 拉右下角改大小 · 完成後按「✓ 完成」</div>
+<div id="layHint" hidden>拖曳框框移動 · 拉右下角改大小 <button type="button" id="layDone">完成</button><button type="button" id="layReset2">重設</button></div>
 
 <div id="clock"><div class="time" id="clockTime">--:--</div><div class="date" id="clockDate"></div></div>
 <div id="wx"></div>
@@ -674,12 +693,12 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 </div>
 <div id="demo" hidden>DEMO MODE · 假資料</div>
 
-<div id="filebox" hidden><div class="fhd"><span>FILES</span><span class="note" id="fileNote"></span><button id="fileAll" title="最近傳來的檔案">最近</button><button id="fileClose" title="關閉">✕</button></div><div class="fbd" id="fileList"></div></div>
+<div id="filebox" hidden><div class="fhd"><span>FILES</span><span class="note" id="fileNote"></span><button id="fileAll" title="最近傳來的檔案">最近</button><button id="fileClose" title="關閉">close</button></div><div class="fbd" id="fileList"></div></div>
 <div id="filetoast" hidden></div>
 <script>
 // 這台裝置的設定（版面、開關）存在 server：桌面 App 每次開的本機 port 不同，localStorage 會是空的，先從 server 拿回來。
 (function () {
-  const KEYS = ["jarvis_layout", "jarvis_layout_v2", "jarvis_wake", "jarvis_tts", "jarvis_music_vol", "jarvis_client_id", "jarvis_echo_g2", "jarvis_vad_debug", "jarvis_cmd_history", "jarvis_silero", "jarvis_news_cat"];
+  const KEYS = ["jarvis_layout", "jarvis_layout_v2", "jarvis_wake", "jarvis_tts", "jarvis_music_vol", "jarvis_client_id", "jarvis_echo_g2", "jarvis_vad_debug", "jarvis_cmd_history", "jarvis_silero", "jarvis_news_cat", "jarvis_hidden"];
   try {
     if (new URLSearchParams(location.search).has("demo")) return;
     const x = new XMLHttpRequest(); x.open("GET", "/api/prefs", false); x.send();
@@ -723,11 +742,12 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 <script src="/ui/vendor/song.js?v=1"></script>
 <script src="/ui/vendor/entity.js?v=15"></script>
 <script src="/ui/vendor/sesslist.js?v=4"></script>
-<script src="/ui/vendor/newsess.js?v=2"></script>
-<script src="/ui/vendor/sesschat.js?v=4"></script>
-<script src="/ui/vendor/worktrees.js?v=2"></script>
-<script src="/ui/vendor/skills.js?v=2"></script>
-<script src="/ui/vendor/projects.js?v=4" onerror="document.getElementById('projList').textContent='介面剛更新，重新整理一次就好'"></script>
+<script src="/ui/vendor/newsess.js?v=3"></script>
+<script src="/ui/vendor/sesschat.js?v=11"></script>
+<script src="/ui/vendor/worktrees.js?v=3"></script>
+<script src="/ui/vendor/skills.js?v=4"></script>
+<script src="/ui/vendor/winpick.js?v=2"></script>
+<script src="/ui/vendor/projects.js?v=5" onerror="document.getElementById('projList').textContent='介面剛更新，重新整理一次就好'"></script>
 <script src="/ui/vendor/eventemitter3.umd.min.js"></script>
 <script>window.eventemitter3 = window.EventEmitter3;</script>
 <script src="/ui/vendor/retell-client-js-sdk.umd.js"></script>
@@ -908,7 +928,7 @@ let fitted = false;
 // 節點少的時候 zoomToFit 會放大過頭，被兩側面板擋住 → 最多放大到 1.4 倍
 // 節點圖是全螢幕的，但右邊有 JARVIS 圓環和聊天紀錄：把節點放進左邊的空白區
 // 節點圖可以用的空白區：把畫面上看得到的框（面板、圓環、時鐘、輸入框…）都當成障礙物，找出最大的一塊正方形空白
-const FREE_SKIP = new Set(["graph", "wtp", "prjp", "sklp", "filebox", "filetoast", "demo", "layHint", "nsp", "scp", "vpick"]);
+const FREE_SKIP = new Set(["graph", "wtp", "prjp", "sklp", "filebox", "filetoast", "demo", "layHint", "nsp", "scp", "vpick", "wpk", "setp"]);
 function freeArea() {
   try {
     const W = innerWidth, H = innerHeight, C = 16, cols = Math.ceil(W / C), rows = Math.ceil(H / C), occ = new Uint8Array(cols * rows);
@@ -2297,11 +2317,27 @@ async function fsToggle() {
     if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen({ navigationUI: "hide" });
   } catch { feedNote("notice", "這個瀏覽器不讓網頁切全螢幕，請按 F11。"); }
 }
-{ // 桌面程式會自己在左下角放一顆 ⚙：出現就搬進工具列
-  const dock = () => { const b = document.getElementById("__jd"); if (b && b.parentNode !== $("toolbar")) { b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg><span>設定</span>'; $("toolbar").append(b); } };
-  
+{ // 桌面程式會自己在左下角放一顆 ⚙（連線設定）：藏起來，改用右下角的板手叫它
+  const dock = () => { $("wrenchBtn").hidden = !document.getElementById("__jd"); };
   new MutationObserver(dock).observe(document.body, { childList: true }); dock();
 }
+function openConnect() {
+  const b = document.getElementById("__jd");
+  if (b) b.click(); else feedNote("notice", "連線設定只有桌面程式有（設定 JARVIS 網址和 token）；瀏覽器不用設定。");
+}
+$("wrenchBtn").addEventListener("click", (e) => { e.currentTarget.blur(); openConnect(); });
+// 齒輪：設定面板（原本右下角工具列的所有按鈕）
+const SETP = {
+  open() { $("setp").hidden = false; $("gearBtn").classList.add("on"); },
+  close() { $("setp").hidden = true; $("gearBtn").classList.remove("on"); },
+  toggle() { $("setp").hidden ? SETP.open() : SETP.close(); },
+};
+$("gearBtn").addEventListener("click", (e) => { e.currentTarget.blur(); SETP.toggle(); });
+$("setp").querySelector('[data-a="close"]').addEventListener("click", SETP.close);
+document.addEventListener("pointerdown", (e) => { if (!$("setp").hidden && !e.target.closest("#setp, #gearBtn, .wgr")) SETP.close(); }, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("setp").hidden && !e.defaultPrevented) { e.preventDefault(); SETP.close(); } });
+// 會打開別的東西的按鈕：按了就把設定面板收起來（開關類的留著，方便連按）
+for (const id of ["sklBtn", "wpkBtn", "sysBtn", "layBtn", "fsBtn", "reload"]) $(id).addEventListener("click", () => SETP.close());
 $("fsBtn").addEventListener("click", (e) => { e.currentTarget.blur(); fsToggle(); });
 document.addEventListener("fullscreenchange", () => { if (!deskFs()) fsShow(document.fullscreenElement); });
 document.addEventListener("keydown", (e) => { if (e.key === "F11" && !e.repeat) { e.preventDefault(); fsToggle(); } }, true);
@@ -2771,6 +2807,7 @@ loadSess(); setInterval(loadSess, 10000);
 if (window.CHAT) Object.assign(CHAT, { states: SP, row: (id) => sessItems.find((x) => x.id === id), rec: (on) => { window.sessTalk = on; if (on) stopSpeaking(); } });   // 點一列＝打開它的對話視窗
 if (window.NEWS && !DEMO) NEWS.button($("spAuto").parentNode, $("spWt"), () => loadSess());
 if (window.SKL) { SKL.alert = (t) => feedNote("error", t); $("sklBtn").onclick = SKL.open; }
+if (window.WPK) $("wpkBtn").onclick = WPK.toggle;
 if (window.PRJ && !DEMO) PRJ.start({ states: SP, ago: spAgo, alert: (t) => feedNote("error", t) });
 // 獨立分支（git worktree）：SESSIONS 上的「+12 −3」和 WORKTREES 按鈕，點了打開面板（vendor/worktrees.js）
 if (window.WT) {
@@ -3420,10 +3457,39 @@ const SLASH_CMDS = [
   ["/model", "看／切換大腦模型（/model auto｜haiku｜sonnet｜opus｜qwen｜mistral）"],
   ["/snake", "貪食蛇（方向鍵、Esc 關閉）"],
   ["/skills", "看全部 skill，設定哪些預設開啟"],
+  ["/windows", "選主畫面要顯示哪些框（右下的「視窗」也可以）"],
   ["/report", "把遇到的問題直接傳給開發 JARVIS 的 session（可以附截圖）"],
   ["/path", "最近的檔案存在哪（/path 關鍵字 只找符合的）"],
   ["/update", "看 JARVIS 有沒有新版本（/update now 直接更新並重啟）"],
+  ["/settings", "打開設定面板（右下角的齒輪）"],
+  ["/connect", "連線設定：JARVIS 網址和 token（右下角的板手，桌面程式才有）"],
+  ["/3d", "切換 3D 球體／平面節點圖"],
+  ["/particles", "粒子本體開／關"],
+  ["/grid", "網格開／關（開著時拖曳版面會對齊）"],
+  ["/fullscreen", "全螢幕；已經是全螢幕就退出"],
+  ["/glow", "測試連線發光 12 秒"],
+  ["/labels", "節點標籤開／關"],
+  ["/center", "把節點圖置中"],
+  ["/layout", "版面編輯；再打一次＝完成"],
+  ["/check", "系統檢查"],
+  ["/reload", "重新整理整個介面"],
 ];
+// 直接在介面上做的指令（不用問大腦）。都是按設定面板裡的同一顆按鈕，所以開關類的再打一次就關掉
+const onOff = (on) => (on ? "開" : "關");
+const UI_CMDS = {
+  "/settings": () => SETP.toggle(),
+  "/connect": () => openConnect(),
+  "/3d": () => { $("sph").click(); feedNote("notice", "3D：" + onOff(localStorage.getItem("jarvis_graph3d") === "on")); },
+  "/particles": () => { $("entBtn").click(); setTimeout(() => feedNote("notice", "粒子：" + onOff(window.ENTITY && ENTITY.on)), 50); },
+  "/grid": () => { $("gridBtn").click(); feedNote("notice", "網格：" + onOff(document.body.classList.contains("grid"))); },
+  "/fullscreen": () => fsToggle(),
+  "/glow": () => $("glowTest").click(),
+  "/labels": () => { $("labels").click(); feedNote("notice", "標籤：" + onOff(!hideLabels)); },
+  "/center": () => $("fit").click(),
+  "/layout": () => $("layBtn").click(),
+  "/check": () => $("sysBtn").click(),
+  "/reload": () => $("reload").click(),
+};
 // ---- 打「/」跳出選單：skill 在前、系統指令在後。↑↓ 選、Tab 或點一下填進去，Enter 送出；中文名稱也能找 ----
 let skillCmds = [], skillAt = 0, slashSel = 0, slashHits = [];
 async function loadSkillCmds() {
@@ -3437,14 +3503,15 @@ function slashMenu(keep) {
   if (!/^[/／][^\s/]*$|^\/usage /.test(v) || document.activeElement !== t) { slashBox.hidden = true; slashHits = []; return; }
   loadSkillCmds();
   const q = v.slice(1);
-  slashHits = [...skillCmds, ...SLASH_CMDS].filter(([c, , n]) => c.toLowerCase().startsWith("/" + q) || (n && q && n.toLowerCase().includes(q)));
+  slashHits = [...skillCmds.map(([c, d, n]) => [c, d, n, false]), ...SLASH_CMDS.map(([c, d]) => [c, d, "", true])].filter(([c, , n]) => c.toLowerCase().startsWith("/" + q) || (n && q && n.toLowerCase().includes(q)));
   if (!keep) slashSel = 0;
   slashSel = Math.min(slashSel, Math.max(0, slashHits.length - 1));
-  slashBox.replaceChildren(...slashHits.map(([c, d, n], i) => {
-    const row = document.createElement("div"); row.className = "it" + (i === slashSel ? " on" : ""); row.title = d;
+  slashBox.replaceChildren(...slashHits.map(([c, d, n, sys], i) => {
+    const row = document.createElement("div"); row.className = "it" + (sys ? " sys" : "") + (i === slashSel ? " on" : ""); row.title = d;
     const b = document.createElement("b"); b.textContent = c; row.append(b);
     if (n) { const m = document.createElement("i"); m.textContent = n; row.append(m); }
     const sp = document.createElement("span"); sp.textContent = d; row.append(sp);
+    const tag = document.createElement("em"); tag.textContent = sys ? "指令" : "SKILL"; row.append(tag);
     row.addEventListener("pointerdown", (e) => { e.preventDefault(); slashPick(i); });
     return row;
   }));
@@ -3513,6 +3580,9 @@ $("cmd").addEventListener("submit", async (e) => {
   if (text && !atts.length && SYSCHECK.test(text) && text.length < 40) { $("cmdInput").value = ""; autoGrowCmd(); feedNote("message", text); runSystemCheck(false); return; }
   if (text && !atts.length && window.gesture && gesture.voice(text)) { $("cmdInput").value = ""; autoGrowCmd(); gestureCmd(text, false); return; }
   if (/^[/／]skills?$/i.test(text) && !atts.length && window.SKL) { $("cmdInput").value = ""; autoGrowCmd(); SKL.open(); return; }
+  const uiCmd = !atts.length && UI_CMDS[text.toLowerCase().replace(/^／/, "/")];
+  if (uiCmd) { $("cmdInput").value = ""; autoGrowCmd(); slashBox.hidden = true; uiCmd(); return; }
+  if (/^[/／]windows?$/i.test(text) && !atts.length && window.WPK) { $("cmdInput").value = ""; autoGrowCmd(); WPK.open(); return; }
   if (/^\/snake$/i.test(text) && !atts.length) { $("cmdInput").value = ""; autoGrowCmd(); SNAKE.open(); return; }
   if (DEMO) { $("cmdInput").value = ""; autoGrowCmd(); atts = []; renderAtts(); demoCommand(text || "📎"); return; }
   sending = true; lastSendAt = Date.now();
@@ -4371,7 +4441,6 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
     { id: "netact", name: "延遲",        kind: "panel", minW: 60, minH: 30 },
     { id: "fact",   name: "星空小知識",  kind: "panel", minW: 160, minH: 40 },
     { id: "filebox", name: "檔案預覽",   kind: "panel", minW: 300, minH: 160 },
-    { id: "toolbar", name: "工具列",     kind: "panel", minW: 110, minH: 42 },
   ];
   let layout = {};
   try { layout = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { layout = {}; }
@@ -4492,7 +4561,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
     frames.forEach((f) => f.el.remove()); frames = [];
     if (on) {
       for (const it of ITEMS) {
-        if (!$(it.id)) continue;
+        if (!$(it.id) || getComputedStyle($(it.id)).visibility === "hidden") continue;   // 用「視窗」藏起來的框不畫外框
         const el = document.createElement("div");
         el.className = "layframe" + (it.kind === "chips" ? " chipsf" : it.kind === "cd" ? " cdf" : it.id === "toolbar" ? " tbf" : "");
         const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = it.name;
@@ -4546,7 +4615,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
   }
   window.gripSync = () => {
     for (const { e, g, mover } of grips) {
-      const r = e.getBoundingClientRect(), vis = r.width > 0 && !e.hidden && !editing && getComputedStyle(e).display !== "none";
+      const r = e.getBoundingClientRect(), vis = r.width > 0 && !e.hidden && !editing && getComputedStyle(e).display !== "none" && getComputedStyle(e).visibility !== "hidden";
       g.hidden = !vis; if (mover) mover.hidden = !vis;
       if (!vis) continue;
       const z = String((parseInt(getComputedStyle(e).zIndex) || 3) + 1); g.style.zIndex = z; if (mover) mover.style.zIndex = z;  // 不要蓋到別的框上面
@@ -4557,6 +4626,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
   setInterval(window.gripSync, 1500);  // 內容變多變少、框被打開／收起時跟著跑
   window.gripSync();
   $("layBtn").onclick = () => setEditing(!editing);
+  $("layDone").onclick = () => setEditing(false); $("layReset2").onclick = () => $("layReset").click();
   $("layReset").onclick = () => { layout = {}; save(); applyAll(); sync(); WIN.all(); };
   window.addEventListener("resize", () => { applyAll(); if (editing) sync(); });
   applyAll();
@@ -4639,7 +4709,7 @@ window.WIN = (() => {
     k.preventDefault(); k.stopImmediatePropagation(); open[open.length - 1].e.querySelector('[data-a="close"]').click();
   }, true);
   add("wtp", $("wtp"), { head: ".whd", minW: 420, minH: 240 }); add("prjp", $("prjp"), { head: ".whd", minW: 420, minH: 240 });
-  add("sklp", $("sklp"), { head: ".whd", minW: 360, minH: 220 }); add("scp", $("scp"), { head: ".whd", minW: 380, minH: 320 }); add("nsp", $("nsp"), { head: ".whd", minW: 340, minH: 260 });
+  add("sklp", $("sklp"), { head: ".whd", minW: 360, minH: 220 }); add("wpk", $("wpk"), { head: ".whd", minW: 300, minH: 220 }); add("setp", $("setp"), { head: ".whd", minW: 260, minH: 160 }); add("scp", $("scp"), { head: ".whd", minW: 380, minH: 320 }); add("nsp", $("nsp"), { head: ".whd", minW: 340, minH: 260 });
   add("approvals", $("approvals"), { head: ".bar", minW: 300, minH: 170, grow: true, top: 1150 }); add("calls", $("calls"), { head: ".who", noH: true, top: 1160 });
   for (const id of ["gauth", "asrcard", "vpcard"]) add(id, $(id), { head: ".who", minH: 90 });
   add("snake", document.querySelector("#snake .box"), { head: "#snS", minW: 240, minH: 300 });

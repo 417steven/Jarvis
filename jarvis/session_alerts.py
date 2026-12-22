@@ -86,6 +86,9 @@ def _remember(host: str, a: dict, t: dict | None) -> None:
         from . import projects
 
         projects.note(host, a, t)
+        from . import sesschat
+
+        sesschat.progress_turn(host, a, t)  # 主人按了「進度報告」：這一輪就是它的報告
     except Exception:  # noqa: BLE001
         log.exception("記專案進度失敗")
 

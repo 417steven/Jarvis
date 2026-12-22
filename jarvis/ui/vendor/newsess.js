@@ -21,7 +21,7 @@
   #nsp.wsz { container-type: size; } #nsp.wsz textarea { height: max(84px, 100cqh - 530px); }
   @media (max-width: 520px) { #nsp select, #nsp input, #nsp textarea { font-size: 16px; } }
   </style>`);
-  document.body.insertAdjacentHTML("beforeend", `<div id="nsp" role="dialog" aria-label="新增 session" hidden><div class="whd"><span>NEW SESSION</span><button type="button" data-a="close">關閉</button></div><form autocomplete="off">
+  document.body.insertAdjacentHTML("beforeend", `<div id="nsp" role="dialog" aria-label="新增 session" hidden><div class="whd"><span>NEW SESSION</span><button type="button" data-a="close">close</button></div><form autocomplete="off">
     <label>專案 <i>選填</i><select name="project"></select></label><label>裝置 <i>必填</i><select name="host" required></select></label>
     <label class="w" id="nspNew" hidden>新專案的名稱<input name="new_project" maxlength="30"></label>
     <label>模型<select name="model"></select></label><label>Effort<select name="effort"></select></label>

@@ -33,7 +33,7 @@
   #spWt { padding: 1px 6px; font-size: 10px; border-radius: 4px; margin-left: 6px; display: inline-flex; gap: 4px; align-items: center; } #spWt[hidden] { display: none; }
   @media (max-width: 760px) { #wtp .wbd { flex-direction: column; } #wtp .wls { width: auto; max-height: 30%; border-right: 0; border-bottom: 1px solid rgba(var(--ac), .18); } #wtp .wn, #wtp .wc { margin-left: 12px; } }
   </style>`);
-  document.body.insertAdjacentHTML("beforeend", `<div id="wtp" role="dialog" aria-label="Worktrees" hidden><div class="whd"><span>WORKTREES</span><span class="msg" role="status"></span><button type="button" data-a="reload">重新整理</button><button type="button" data-a="close" aria-label="關閉">關閉</button></div>
+  document.body.insertAdjacentHTML("beforeend", `<div id="wtp" role="dialog" aria-label="Worktrees" hidden><div class="whd"><span>WORKTREES</span><span class="msg" role="status"></span><button type="button" data-a="reload">重新整理</button><button type="button" data-a="close" aria-label="關閉">close</button></div>
     <div class="wbd"><div class="wls"></div><div class="wmn"><div class="wac"></div><div class="wdf"></div></div></div></div>`);
   const P = document.getElementById("wtp"), $q = (s) => P.querySelector(s);
   let items = [], cur = null, files = [], sel = null, busy = false, seq = 0, onChange = () => {};

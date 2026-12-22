@@ -625,6 +625,7 @@ FOLLOW_HOURS = 24
 MAX_FILES_PER_REPORT = 5
 FILE_LINE = re.compile(r"^\s*FILE[:：]\s*(.+?)\s*$", re.M)
 JARVIS_MARK = "ref:"
+PROGRESS_MARK = "【進度報告】"  # 主人在 session 視窗按「進度報告」送的話（sesschat.py）：做到一半收到也要算進這一輪
 _bg: set = set()  # 背景工作（等主人回答批准），留著參考避免被回收
 _notes: list[str] = []  # 回報過的內容，下一次主人跟 Jarvis 說話時帶給大腦，主人說「跟它說好」才接得上
 
@@ -709,7 +710,7 @@ def _turns(entries: list[tuple[int, dict]]) -> list[dict]:
     for pos, d in entries:
         q = _queued(d)
         if q:  # 做到一半收到的話：算在這一輪裡，這一輪的結果就是回覆
-            cur["prompt"] += "\n" + q if JARVIS_MARK in q else ""
+            cur["prompt"] += "\n" + q if JARVIS_MARK in q or PROGRESS_MARK in q else ""
             continue
         if _is_prompt(d):
             if cur["texts"] or cur["asks"] or cur["prompt"]:
@@ -811,7 +812,7 @@ async def send_files(host: str, name: str, paths: list[str]) -> tuple[list[str],
     got, problems = [], []
     for p in paths:
         try:
-            one = await files_mod.fetch(host, p)
+            one = await files_mod.fetch(host, p, max_total=showfile.SHOW_MAX)  # 交給主人看的：跟預覽框同一個上限（20 MB 是寄信附件用的）
             showfile.came_from(host, p, one)
             got += one
         except Exception as e:  # noqa: BLE001
@@ -1234,7 +1235,7 @@ async def report_turn(host: str, sid: str, name: str, t: dict, deliver, asked: b
     got, problems = [], []
     for p in paths:
         try:
-            one = await files_mod.fetch(host, p)
+            one = await files_mod.fetch(host, p, max_total=showfile.SHOW_MAX)  # 交給主人看的：跟預覽框同一個上限（20 MB 是寄信附件用的）
             showfile.came_from(host, p, one)
             got += one
         except Exception as e:  # noqa: BLE001

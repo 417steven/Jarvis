@@ -219,6 +219,11 @@ async def on_slash(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     if (go := updater.parse(text)) is not None:
         await updater.run(go, update.message.reply_text)
         return
+    from .ui_routes import DESKTOP_CMDS, DESKTOP_HINT
+
+    if text.split()[0].split("@")[0].lower() in DESKTOP_CMDS:
+        await update.message.reply_text(DESKTOP_HINT)
+        return
     if skills.slash(text)[0]:
         await _run_brain(update, ctx, text)
     else:

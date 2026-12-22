@@ -36,7 +36,7 @@ COOKIE = "jarvis_ui"
 VENDOR = {"force-graph.min.js", "eventemitter3.umd.min.js", "retell-client-js-sdk.umd.js", "orbitron.woff2",
           "silero_vad.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs",
           # MediaPipe 手勢（本機跑，不連外）
-          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js"}
+          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js", "winpick.js"}
 router = APIRouter()
 
 
@@ -998,6 +998,9 @@ async def api_command(req: Request):
 
     from . import skills
 
+    if plain.lower() in DESKTOP_CMDS:  # 桌面版在介面上就攔下來了；會走到這裡的是手機版
+        bus.publish("notice", text=DESKTOP_HINT)
+        return {"accepted": True}
     if plain in ("/", "/skills"):
         bus.publish("notice", text=skills.menu())
         return {"accepted": True}
@@ -1029,24 +1032,35 @@ async def api_skills(req: Request):
     _guard(req)
     from . import skills
 
-    from . import ponytail
+    from . import ponytail, skillsync
 
-    return {**skills.panel(), "pony": ponytail.level(), "ponyLevels": ponytail.LEVELS}
+    p, on = skills.panel(), skillsync.chosen()
+    for x in p["items"]:
+        x["session"] = x["name"] in on
+    return {**p, "pony": ponytail.level(), "ponyLevels": ponytail.LEVELS, "sync": skillsync.status()}
 
 
 @router.post("/api/skills")
 async def api_skills_edit(req: Request):
-    """SKILLS 面板：改什麼時候啟用（name＋mode），或寫程式 session 的精簡等級（pony）。"""
+    """SKILLS 面板：改什麼時候啟用（name＋mode）、要不要同步給 session（name＋session），或寫程式 session 的精簡等級（pony）。"""
     _guard(req)
-    from . import ponytail, skills
+    from . import ponytail, skills, skillsync
 
     b = await req.json()
     try:
+        if "session" in b:
+            return skillsync.set_session(str(b.get("name") or ""), bool(b["session"]))
         if b.get("pony"):
-            return {"pony": ponytail.set_level(str(b["pony"]))}
+            v = ponytail.set_level(str(b["pony"])); skillsync.kick()  # session 版的精簡開發照等級寫規則
+            return {"pony": v}
         return skills.set_mode(str(b.get("name") or ""), str(b.get("mode") or ""))
     except ValueError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
+
+
+# 只在桌面版介面上有用的指令（介面自己處理，不經過大腦）
+DESKTOP_CMDS = {"/windows", "/window", "/settings", "/connect", "/3d", "/particles", "/grid", "/fullscreen", "/glow", "/labels", "/center", "/layout", "/check", "/reload"}
+DESKTOP_HINT = "這是桌面版介面的指令（例如 /windows、/settings、/3d、/fullscreen），請在桌面版的輸入框打，或按右下角的齒輪。"
 
 
 @router.post("/api/cancel")
@@ -1232,7 +1246,22 @@ async def api_session_say(req: Request):
 
     b = await req.json()
     try:
+        m = sesschat.CMD.match(str(b.get("text") or "").strip())
+        if m:  # /model、/effort、/progress：視窗上的選單和按鈕也走這裡
+            return {"ok": True, **await sesschat.command(str(b.get("id") or "")[:64], m)}
         return {"ok": True, "how": await sesschat.say(str(b.get("id") or "")[:64], str(b.get("text") or ""), bool(b.get("voice")))}
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.get("/api/sessions/skills")
+async def api_session_skills(req: Request, id: str):
+    """session 視窗的 Skill 按鈕：那台裝了哪些 skill、哪些在這個 session 開過。"""
+    _guard(req)
+    from . import live, sesschat, sessions
+
+    try:
+        return await sesschat.host_skills(id[:64])
     except (live.LiveError, sessions.SessionError) as e:
         raise HTTPException(status_code=409, detail=str(e)[:400]) from None
 

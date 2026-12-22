@@ -36,7 +36,7 @@
   #prjp .na { color: var(--muted); font-size: 12.5px; padding: 6px 0; } #prjp .sm { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.7; max-width: 76ch; }
   @media (max-width: 760px) { #prjp .pbd { flex-direction: column; } #prjp .pls { width: auto; max-height: 28%; border-right: 0; border-bottom: 1px solid rgba(var(--ac), .18); } #prjp .r { grid-template-columns: 74px 1fr auto; } #prjp .r select { grid-column: 2; justify-self: start; } #prjp .r .dt { grid-column: 2 / 4; } }
   </style>`);
-  document.body.insertAdjacentHTML("beforeend", '<div id="prjp" role="dialog" aria-label="專案" hidden><div class="whd"><span>PROJECT</span><button type="button" data-a="close">關閉</button></div><div class="pbd"><div class="pls"></div><div class="pmn"></div></div></div>');
+  document.body.insertAdjacentHTML("beforeend", '<div id="prjp" role="dialog" aria-label="專案" hidden><div class="whd"><span>PROJECT</span><button type="button" data-a="close">close</button></div><div class="pbd"><div class="pls"></div><div class="pmn"></div></div></div>');
   const D = document.getElementById("prjp"), $q = (s) => D.querySelector(s), box = document.getElementById("projList");
   const all = () => [...P.items, ...(P.other.sessions.length || P.other.worktrees.length ? [{ id: "", name: "未分類", state: "", summary: "", ...P.other }] : [])];
   const count = (x, f) => x.sessions.filter((s) => f(s.state)).length;

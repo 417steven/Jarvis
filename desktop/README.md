@@ -26,7 +26,7 @@ JARVIS 啟動時 log 會印出 `介面也開在 http://100.96.x.x:8787/ui`，這
 | JARVIS 網址 | `http://100.x.x.x:8787`（server2）。JARVIS 可能在好幾台跑就用逗號全部填上 |
 | UI token | `.env` 的 `UI_TOKEN` |
 
-設定存在 `%APPDATA%\JarvisDesktop\config.json`，下次打開會自動連線。左下角 ⚙ 可以改設定。
+設定存在 `%APPDATA%\JarvisDesktop\config.json`，下次打開會自動連線。右上角的板手可以改設定（改完按 CONNECT，不改按 close 回到 JARVIS）。
 
 ### 連不上？
 - NetBird 沒連線 → 先在 NetBird 按 Connect
