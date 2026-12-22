@@ -13,7 +13,7 @@
 
 - [能做什麼](#能做什麼)
 - [安裝教學](#安裝教學)：[準備](#步驟-1準備電腦) → [下載](#步驟-2下載和安裝) → [登入 Claude](#步驟-3登入-claude) → [設定](#步驟-4設定-env) → [啟動](#步驟-5啟動和打開介面) → [常駐](#步驟-6讓它一直跑) → [手機](#步驟-7在手機或別台電腦上用) → [Windows 程式](#步驟-8windows-桌面程式選配) → [其他服務](#步驟-9接上其他服務選配) → [常見問題](#常見問題)
-- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版)
+- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-設定排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版)
 - [更新](#更新) · [目錄](#目錄) · [隱私](#隱私) · [注意](#注意)
 
 ## 能做什麼
@@ -22,9 +22,9 @@
 - **兩位助理**：Jarvis（Claude）和 Rebekah（Gemini，選配），各有自己的聲音
 - **行事曆、Gmail、待辦、提醒**：改行程、回信這類動作會先跳確認卡片
 - **遠端工作**：列出各台主機的 tmux、Claude Code session、GPU 使用；session 做完、問問題、等確認時通知你
-- **直接跟 session 對話**：點一下就跳出對話視窗，用打的或按住說話；也能新增 session、看 git worktree 的改動、照專案整理
+- **直接跟 session 對話**：點一下就跳出對話視窗，用打的或按住說話；可以換它的模型和 effort、選它要用的技能、請它回報進度，送錯了按 Esc 收回；也能新增 session、看 git worktree 的改動、照專案整理
 - **打電話給你**：免費的網路電話（SIP／Linphone），可以自訂「什麼事發生就打給我」和勿擾時段
-- **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增
+- **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增；也能同步給每台電腦的 Claude Code session 用
 - **長期記憶**：記住你的偏好、人和進行中的事，重開機後接續
 - **介面**：桌面版 `/ui`（可拖曳排版）、手機版 `/m`、Windows 桌面 App（全域按住說話、鏡頭手勢控制）
 - 其他：Spotify、Google Maps 交通時間與出門提醒、天氣、新聞、股市、認歌、上網查資料、Telegram
@@ -163,7 +163,9 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 1. 把 repo 裡的 `desktop` 資料夾放到 Windows 電腦上，並裝好 [Python](https://www.python.org/downloads/)
 2. 在那個資料夾執行 `pip install pywebview`，然後 `pythonw jarvis_desktop.py`；想要單一的 `.exe` 就點兩下 `build_windows.bat`
-3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住
+3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住。之後要改，按右上角的板手；不改就按 close 回到 JARVIS
+
+<img src="docs/screenshots/desktop-connect.jpg" alt="桌面程式的連線設定頁" width="420">
 
 同一個資料夾還有 `home_helper.py`，可以讓 JARVIS 操控那台電腦的瀏覽器和滑鼠鍵盤。預設關閉，要在視窗上按「允許」才會接受指令。細節在 [desktop/README.md](desktop/README.md)。
 
@@ -293,13 +295,40 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 
 **跟 session 對話**：點任何一個 session，跳出對話視窗。可以打字，也可以按住右下角的光球說話。它在等你選擇時，選項會直接出現在裡面。
 
-- 上方可以換這個 session 的**模型**和 **effort**（只換這一個，不會改到其他 session 的預設），**Skill** 選它要開哪些技能，**進度報告**請它摘要進度，Jarvis 會記進專案摘要。
-- 打 `/` 跳出選單，↑↓ 選、Tab 補完：`/model`、`/effort`、`/progress`、`/skill`、`/stop`（叫它停下來）、`/kill`（關掉，會先問）、`/compact`，還有那台電腦裝的技能。
-- 送錯了：一分鐘內按 Esc 收回，它會停下來，字放回輸入框。↑↓ 叫出之前說過的話。
-
 | Jarvis | Rebekah |
 |---|---|
 | <img src="docs/screenshots/session-chat.jpg" alt="session 對話視窗"> | <img src="docs/screenshots/session-chat-rebekah.jpg" alt="Rebekah 配色的 session 對話視窗"> |
+
+視窗上方的按鈕，從左到右：
+
+| 按鈕 | 做什麼 |
+|---|---|
+| 模型 | 換成 Opus、Sonnet、Haiku 或 Fable。只換這個 session，其他 session 和之後新開的不受影響 |
+| effort | 想多久：low 最快，max 最仔細。一樣只換這個 session |
+| Skill | 勾選這個 session 要用的技能，按「套用」 |
+| 進度報告 | 請它用幾行摘要現在的進度。Jarvis 會記進專案摘要（沒有專案就記進記憶），之後問「那個做到哪了」就答得出來 |
+| 看改動 | 它在 worktree 裡改了什麼（有 worktree 才會出現） |
+| close | 關掉視窗（session 繼續跑） |
+
+**打 `/` 叫出選單**：上面是那台電腦裝的技能（主題色），下面是指令（藍色）。↑↓ 選，Tab 補完；打 `/model ` 或 `/effort ` 會接著列出能選的值。
+
+| 指令 | 做什麼 |
+|---|---|
+| `/model sonnet` | 換模型（跟上方選單一樣） |
+| `/effort high` | 換 effort |
+| `/progress` | 進度報告 |
+| `/skill` | 打開技能清單 |
+| `/stop` | 叫它停下手上的事 |
+| `/kill` | 關掉這個 session，會先跳確認 |
+| `/compact` | 請它把對話整理成摘要，騰出空間 |
+
+| `/` 選單 | 選技能 | 關掉前確認 |
+|---|---|---|
+| <img src="docs/screenshots/session-slash.jpg" alt="session 視窗的斜線選單"> | <img src="docs/screenshots/session-skill.jpg" alt="選這個 session 要用的技能"> | <img src="docs/screenshots/session-kill.jpg" alt="kill 前的確認視窗"> |
+
+**送錯了怎麼辦**：送出後一分鐘內按 Esc，它會停下來，剛剛那段字放回輸入框，改好再送。它做到一半想叫它停，按輸入框旁紅色的「停止」或打 `/stop`。
+
+**叫出之前的話**：在輸入框按 ↑，會一則一則往回找你跟它說過的話，↓ 往回走。
 
 **開新的 session**：按 SESSIONS 標題旁的「＋」，選電腦、模型，寫任務，按「開始」。名稱可以讓 Jarvis 取。用說的也行：「在 server1 開一個 session，幫我加優惠碼欄位」。
 
@@ -328,9 +357,11 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 打 `/skills` 或按右下角齒輪裡的 Skills，設定每個技能什麼時候用：**預設開啟**（一直套用）、**自動**（講到相關的事才用）、**手動**（打指令才用）。
 
+每個技能下面還有「**Session 也用**」：打開後，JARVIS 會把它裝到每台電腦的 Claude Code（`~/.claude/skills/`），之後在任何 session 裡打 `/技能名稱` 就能用，Qwen、Mistral 開的 session 也可以。改了技能會自動同步。
+
 <img src="docs/screenshots/skills.jpg" alt="SKILLS 面板" width="640">
 
-在輸入列打 `/` 會跳出選單，上下鍵選，Enter 送出：
+在輸入列打 `/` 會跳出選單，上下鍵選，Enter 送出。技能是主題色、標 SKILL；指令是藍色、標「指令」：
 
 <img src="docs/screenshots/slash-menu.jpg" alt="斜線指令選單" width="760">
 
@@ -346,6 +377,18 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 | `/compact`、`/reset` | 整理對話、清掉短期上下文（長期記憶都會留著） |
 | `/report` | 回報問題給開發 JARVIS 的 session（要先設定 `DEV_TALK_SESSION`） |
 | `/update` | 檢查和安裝新版 |
+
+| 介面指令 | |
+|---|---|
+| `/settings` | 打開右下角的設定 |
+| `/windows` | 選要顯示哪些框 |
+| `/layout` | 進入排版模式 |
+| `/fullscreen` | 全螢幕，再打一次退出 |
+| `/3d`、`/particles`、`/grid`、`/glow`、`/labels` | 開關 3D 視角、粒子、網格、發光、標籤 |
+| `/center` | 把節點圖置中 |
+| `/check` | 系統檢查 |
+| `/reload` | 重新整理頁面 |
+| `/connect` | 桌面程式的連線設定（只有桌面程式有） |
 
 ### 9. 檔案
 
@@ -393,7 +436,13 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 再按一次會切到「桌面」模式，可以控制整台電腦，這要裝 Windows 桌面程式。
 
-### 14. 排版和全螢幕
+### 14. 設定、排版和全螢幕
+
+右下角的齒輪打開設定，所有開關都在裡面；點視窗外面就會關。
+
+| 設定 | 選要顯示的框 |
+|---|---|
+| <img src="docs/screenshots/settings.jpg" alt="右下角齒輪打開的設定"> | <img src="docs/screenshots/windows.jpg" alt="選要顯示哪些框"> |
 
 按右下角齒輪裡的「版面」（或打 `/layout`）：拖曳方塊移動，拖右下角的黃點改大小，按上方的「完成」存起來，「重設」回到原本的樣子。先開「網格」會自動對齊。
 
@@ -401,7 +450,7 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 跳出來的視窗也都能拖曳標題移動、拖右下角改大小，在標題點兩下會回到預設位置。按 F11、齒輪裡的「全螢幕」或打 `/fullscreen` 進入全螢幕，再打一次退出。
 
-不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，用開關選要顯示哪些框，每台裝置各自記住。
+不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，把開關關掉就會藏起來，「全部顯示」一次打開。每台裝置各自記住，空出來的位置可以用「版面」把別的框拉過去。
 
 齒輪裡的按鈕都有指令可以直接打：`/3d`、`/particles`、`/grid`、`/glow`、`/labels`、`/center`、`/check`、`/reload`、`/settings`。打 `/` 時，技能和指令會用不同顏色分開。
 
