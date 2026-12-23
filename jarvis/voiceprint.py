@@ -40,6 +40,9 @@ def available() -> bool:
 def _extractor():
     global _ex
     if _ex is None:
+        from . import gpuvoice
+
+        gpuvoice.setup()  # 整個程序只能載一種 sherpa_onnx：要用 GPU 版就得在第一次 import 前排好
         import sherpa_onnx as so
 
         cfg = so.SpeakerEmbeddingExtractorConfig(model=str(MODEL), num_threads=2)

@@ -102,6 +102,11 @@ async def _run_brain(update: Update, ctx: ContextTypes.DEFAULT_TYPE, prompt: str
 
 
 async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    from . import restart
+
+    if (when := restart.command(update.message.text)) is not None:  # 「現在重啟」「10 分鐘後重啟」
+        await restart.request(when, update.message.reply_text)
+        return
     await _run_brain(update, ctx, update.message.text)
 
 

@@ -45,6 +45,9 @@ _lock = threading.Lock()      # 載入模型、SenseVoice／Parakeet 辨識
 _pool2 = ThreadPoolExecutor(1, thread_name_prefix="stt2")
 _tl = threading.local()       # 這次辨識的信心
 _tts_lock = threading.Lock()  # 語音合成：跟辨識分開，念長句時辨識不用排隊
+# 語音合成固定在同一條執行緒上跑：顯示卡的 onnxruntime 每條執行緒各有一份 CUDA 環境，第一次用要多花幾百毫秒。
+# 原本丟給共用的執行緒池（20 條），重啟後前幾十句都在「第一次」（2026-12-23 實測 0.7～1.8 秒，暖了之後 0.2～0.5 秒）
+_tts_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tts")
 _asr = None
 _tts_en = None
 _tts_mix = None  # 念「英文句子裡的中文名字」
@@ -74,12 +77,82 @@ def _kokoro(d, so, threads: int, lexicons: tuple, zh_rules: bool = True):
                 model=str(d / "model.onnx"), voices=str(d / "voices.bin"), tokens=str(d / "tokens.txt"),
                 lexicon=lex, data_dir=str(d / "espeak-ng-data"), dict_dir=dict_dir,
             ),
-            num_threads=threads,
+            # 顯示卡上跑：一句 4 秒的話 0.25 秒念完（CPU 8 條執行緒要 1.0～1.3 秒）。CPU 這邊只剩文字處理，2 條就夠
+            **({"num_threads": 2, "provider": "cuda"} if _tts_gpu else {"num_threads": threads}),
         ),
         rule_fsts=fsts,
         max_num_sentences=1,
     )
     return so.OfflineTts(cfg)
+
+
+_tts_gpu = False  # 語音合成現在是不是用顯示卡（gpuvoice.py）
+
+
+def _gen(which: str, text: str, sid: int):
+    """念一句（which：en = Lewis、mix = 中文混合聲音）。呼叫時已經拿著 _tts_lock。
+    顯示卡上出錯（多半是記憶體不夠）：整組換回 CPU 再念一次，之後都用 CPU，重啟才會再試顯示卡。"""
+    global _tts_gpu, _tts_en, _tts_mix
+    try:
+        a = (_tts_en if which == "en" else _tts_mix).generate(text, sid=sid, speed=settings.voice_speed)
+        if len(a.samples) or not _tts_gpu:
+            return a
+        raise RuntimeError("沒有產生聲音")
+    except Exception as e:  # noqa: BLE001
+        if not _tts_gpu:
+            raise
+        log.warning("顯示卡語音合成失敗（%s），換回 CPU", str(e)[:200])
+        import sherpa_onnx as so
+
+        _tts_gpu = False
+        _tts_en = _kokoro(TTS_EN_DIR, so, settings.voice_threads, _en_lexicons(), zh_rules=False)
+        _tts_mix = _kokoro(_build_mix_dir(), so, settings.voice_threads, ("lexicon-gb-en.txt", "lexicon-zh.txt"))
+        return (_tts_en if which == "en" else _tts_mix).generate(text, sid=sid, speed=settings.voice_speed)
+
+
+_WARM_EN = ("You have two unread emails, one from the department office about the seminar and one from Alex about the robot arm calibration "
+            "results, which he says look much better than last week and should be ready for the demo on Friday if nothing else breaks before then.")
+_WARM_ZH = "你有两封未读的信，一封是系办公室寄来的研讨会通知，另一封是机器手臂校正结果，他说比上礼拜好很多，如果没有其他东西坏掉的话，礼拜五的展示应该来得及，另外他想问你下礼拜二下午有没有空一起看一下资料。"
+
+
+def _gpu_check() -> None:
+    """載好之後念一句短的量時間：太慢表示其實沒跑在顯示卡上（少函式庫時 onnxruntime 會自己退回 CPU，而且只有 2 條執行緒），換回 CPU 版設定。"""
+    global _tts_gpu, _tts_en, _tts_mix
+    import time
+
+    import sherpa_onnx as so
+
+    with _tts_lock:
+        if _tts_gpu:
+            _gpu_check_locked(time, so)
+
+
+def _gpu_check_locked(time, so) -> None:
+    global _tts_gpu, _tts_en, _tts_mix
+    try:
+        ms = []
+        for eng, txt, sid in ((_tts_en, "Yes, sir.", settings.voice_en_sid), (_tts_mix, "好的。", MIX_SID)):
+            eng.generate(txt, sid=sid, speed=1.0)  # 第一次要配置記憶體，不算
+            best = 9999.0
+            for _ in range(3):  # 取最快的一次：啟動時其他模型也在載入，單次會被拖慢（實測 44～223 ms；退回 CPU 2 條執行緒要 600 ms 以上）
+                t0 = time.perf_counter()
+                if len(eng.generate(txt, sid=sid, speed=1.0).samples) > 0:
+                    best = min(best, (time.perf_counter() - t0) * 1000)
+            ms.append(best)
+        if max(ms) < 300:
+            # 先念幾句長短不同的：顯示卡記憶體一次要到位（之後每句不用再配置，平均快約 0.1 秒）；記憶體不夠也在這裡就知道，不會講到一半才換 CPU
+            for eng, txt, sid in ((_tts_en, _WARM_EN, settings.voice_en_sid), (_tts_mix, _WARM_ZH, MIX_SID)):
+                for n in (len(txt), len(txt) // 2, len(txt) // 4, len(txt) // 8):
+                    if not len(eng.generate(txt[:n], sid=sid, speed=settings.voice_speed).samples):
+                        raise RuntimeError("預熱時沒有產生聲音")
+            log.info("語音合成用顯示卡（測試句 %d／%d ms）", *ms)
+            return
+        log.warning("顯示卡語音合成比預期慢（測試句 %d／%d ms），換回 CPU", *ms)
+    except Exception as e:  # noqa: BLE001
+        log.warning("顯示卡語音合成不能用（%s），換回 CPU", str(e)[:200])
+    _tts_gpu = False
+    _tts_en = _kokoro(TTS_EN_DIR, so, settings.voice_threads, _en_lexicons(), zh_rules=False)
+    _tts_mix = _kokoro(_build_mix_dir(), so, settings.voice_threads, ("lexicon-gb-en.txt", "lexicon-zh.txt"))
 
 
 def _load_en_words() -> None:
@@ -147,13 +220,20 @@ def _build_mix_dir():
 
 
 def _load() -> None:
-    global _asr, _tts_en, _tts_mix, _asr_en, _cc_s2t, _cc_t2s
+    global _asr, _tts_en, _tts_mix, _asr_en, _cc_s2t, _cc_t2s, _tts_gpu
     if _asr and _tts_en and _tts_mix and _cc_s2t:
         return
     import opencc
+
+    from . import gpuvoice
+
+    gpuvoice.setup()  # 要在 import sherpa_onnx 之前
     import sherpa_onnx as so
 
     threads = settings.voice_threads
+    fresh_tts = _tts_en is None and _tts_mix is None
+    if fresh_tts:
+        _tts_gpu = gpuvoice.ready(so)
     if _asr is None:
         _asr = so.OfflineRecognizer.from_sense_voice(
             model=str(ASR_DIR / "model.int8.onnx"), tokens=str(ASR_DIR / "tokens.txt"),
@@ -176,6 +256,8 @@ def _load() -> None:
     if _tts_mix is None:
         _tts_mix = _kokoro(_build_mix_dir(), so, threads, ("lexicon-gb-en.txt", "lexicon-zh.txt"))
         _load_en_words()
+    if fresh_tts and _tts_gpu:
+        _tts_pool.submit(_gpu_check)  # 在合成用的那條執行緒上測速、預熱；不等它（這裡拿著 _lock，等的話會跟排隊中的合成互卡）
     _cc_s2t = _cc_s2t or opencc.OpenCC("s2twp")
     _cc_t2s = _cc_t2s or opencc.OpenCC("t2s")
     log.info("本地語音模型已載入（英文 Lewis、中文 Lewis %.0f%% 混合聲音；英文辨識 %s）",
@@ -340,16 +422,8 @@ def _looks_hallucinated(g) -> bool:
 def _whisper_sync(samples: np.ndarray, fast: bool = False, wake: bool = False, model=None) -> str:
     m = model or _load_whisper()
     with _wlock:  # 同一個模型不要同時跑兩句
-        lang = None
-        if not wake:  # 主人只講中文或英文：只在這兩種裡選，免得被判成越南文／俄文而聽成亂碼
-            try:
-                _, _, probs = m.detect_language(samples, vad_filter=True)
-                p = dict(probs)
-                lang = "en" if p.get("en", 0) > p.get("zh", 0) + p.get("yue", 0) else "zh"
-            except Exception:  # noqa: BLE001
-                lang = None
-        segs, info = m.transcribe(
-            samples, language=lang, beam_size=3, condition_on_previous_text=False,
+        kw = dict(
+            beam_size=3, condition_on_previous_text=False,
             # fast（喚醒偵測）：聽不清楚也不換溫度重算；一般句子最多重算一次（原本最多 6 次，偶爾一句要等好幾秒）
             temperature=0.0 if fast else (0.0, 0.4),
             # 內建的 Silero VAD 先把沒人講話的部分切掉：整段都是雜音就不會送進模型，也就不會幻覺
@@ -358,6 +432,13 @@ def _whisper_sync(samples: np.ndarray, fast: bool = False, wake: bool = False, m
             # wake（待命中）：提示 Whisper 這裡很可能是「Jarvis」。用主人有音樂時的 48 段錄音測，31→46 段聽得出來；只有音樂的段落仍是 0 誤判
             **({"hotwords": "Jarvis"} if wake else {}),
         )
+        # 語言由辨識的那一次編碼順便判斷（原本先另外判斷一次，同一段音訊多編碼一次，實測每句多約 0.1 秒）
+        segs, info = m.transcribe(samples, language=None, **kw)
+        if not wake:  # 主人只講中文或英文：只在這兩種裡選，免得被判成越南文／俄文而聽成亂碼。判的跟規則不一樣才重跑（少見）
+            p = dict(info.all_language_probs or [])
+            lang = "en" if p.get("en", 0) > p.get("zh", 0) + p.get("yue", 0) else "zh"
+            if p and info.language != lang:
+                segs, info = m.transcribe(samples, language=lang, **kw)
         parts, lp, nt = [], 0.0, 0
         for g in segs:
             if g.no_speech_prob > 0.5 and g.avg_logprob < -0.7:  # 模型自己也覺得這段不像有人講話
@@ -550,10 +631,10 @@ def _tts_sync(text: str, en_sid: int | None = None, zh_sid: int | None = None) -
             en = _lewis_text(text)
             if not _SPEAKABLE.search(en):
                 return _silence()
-            audio = _tts_en.generate(en, sid=en_sid, speed=settings.voice_speed)
+            audio = _gen("en", en, en_sid)
         else:
             zh = _fix_english_for_zh(_cc_t2s.convert(text))
-            audio = _tts_mix.generate(zh, sid=zh_sid, speed=settings.voice_speed)
+            audio = _gen("mix", zh, zh_sid)
     return _wav(np.asarray(audio.samples, dtype=np.float32), audio.sample_rate)
 
 
@@ -582,12 +663,12 @@ def _mixed_samples(text: str, en_sid: int, zh_sid: int) -> np.ndarray:
     sr, out = 24000, []
     for kind, seg in en_text.split_mixed(text):
         if kind == "zh":
-            a = _tts_mix.generate(_cc_t2s.convert(seg), sid=zh_sid, speed=settings.voice_speed)
+            a = _gen("mix", _cc_t2s.convert(seg), zh_sid)
         else:
             en = _lewis_text(seg)
             if not _SPEAKABLE.search(en):
                 continue
-            a = _tts_en.generate(en, sid=en_sid, speed=settings.voice_speed)
+            a = _gen("en", en, en_sid)
         x = _trim(np.asarray(a.samples, dtype=np.float32), a.sample_rate)
         if len(x):
             sr = a.sample_rate
@@ -848,6 +929,9 @@ async def tts(text: str, who: str = "", en: int | None = None, zh: int | None = 
                 while len(_done) > 80:
                     _done.popitem(last=False)
                 log.info("合成 %.2f 秒（%d 字）", time.perf_counter() - t0, len(text))
+                from . import timing
+
+                timing.speech(time.perf_counter() - t0)
                 return data
             finally:
                 _doing.pop(key, None)
@@ -871,7 +955,7 @@ async def _tts_raw(text: str, who: str = "", en: int | None = None, zh: int | No
         en = None
     if zh is not None and zh not in ZH_VOICES:
         zh = None
-    return await asyncio.to_thread(_tts_sync, text, en, zh)
+    return await asyncio.get_running_loop().run_in_executor(_tts_pool, _tts_sync, text, en, zh)
 
 
 def _warmup_sync() -> None:

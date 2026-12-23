@@ -35,6 +35,7 @@ class Settings:
     # 對話幾輪、或閒置幾分鐘後換新 session（上下文靠對話紀錄＋記憶接續）
     session_max_turns: int = int(_get("SESSION_MAX_TURNS", "25"))
     session_idle_min: int = int(_get("SESSION_IDLE_MIN", "120"))
+    brain_resident: bool = _get("BRAIN_RESIDENT", "true").lower() != "false"  # 大腦用常駐連線（每則訊息快約 0.3 秒）；false = 照舊每則重開
 
     # Telegram 是選配：沒設就只用操作介面（JARVIS Desktop / 瀏覽器）
     telegram_token: str = _get("TELEGRAM_BOT_TOKEN", "")
@@ -96,6 +97,7 @@ class Settings:
     # 本地語音（models/ 裡的 SenseVoice + Kokoro）：CPU 執行緒數、語速
     voice_threads: int = int(_get("VOICE_THREADS", "8"))
     voice_speed: float = float(_get("VOICE_SPEED", "1.05"))
+    voice_tts_gpu: bool = _get("VOICE_TTS_GPU", "true").lower() != "false"  # 語音合成用顯示卡（要先裝 GPU 版，見 gpuvoice.py；沒裝就自動用 CPU）
     speech_model: str = _get("SPEECH_MODEL", "claude-haiku-5-5")  # 把中文內容翻成要念的英文
     # Google Maps：金鑰用 scripts/set_secret.sh GOOGLE_MAPS_API_KEY 填；MAPS_HOME = 預設出發地（出門提醒的起點）
     google_maps_api_key: str = _get("GOOGLE_MAPS_API_KEY", "")

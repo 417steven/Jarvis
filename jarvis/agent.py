@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import hashlib
 import logging
 import time
 
-from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, TextBlock, ToolUseBlock, query
+from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, ClaudeSDKClient, ResultMessage, TextBlock, ToolResultBlock,
+                              ToolUseBlock, UserMessage, query)
 
 try:  # 舊版 SDK 沒有
     from claude_agent_sdk import RateLimitEvent
@@ -23,7 +25,7 @@ except ImportError:  # pragma: no cover
     RateLimitEvent = None
 from claude_agent_sdk.types import StreamEvent
 
-from . import attachments, firstline, router, usage
+from . import attachments, firstline, mcpext, router, timing, usage
 from .config import settings
 from .events import bus
 from .memory import log_turn, memory, recent_history
@@ -52,7 +54,8 @@ SYSTEM_PROMPT = f"""你是 JARVIS，主人的私人助理。回覆簡潔、直�
 回報完一件事、或需要叫主人時，都要帶上這個稱呼。
 
 原則：
-- 處理任何日期前先呼叫 get_current_time；時區 {settings.timezone}。
+- 每則訊息裡的〔現在：…〕是系統填的現在時間（時區 {settings.timezone}）：問現在幾點、算日期和時間都直接用它，不用再呼叫 get_current_time。
+- 要查好幾件互不相干的事（例如同時看行事曆和信）：在同一步一起呼叫那幾個工具，不要一個做完才叫下一個。
 - 安排行程前用 find_free_slots 查主人的空檔，不要自己猜。
 - 打電話給店家的功能（Retell）已停用：主人要你打給店家，就說目前做不到，請他自己打或給他電話號碼。
 - 收到「[通話結果]」訊息時：根據逐字稿判斷是否約成；約成就用 create_event 寫入行事曆
@@ -60,7 +63,7 @@ SYSTEM_PROMPT = f"""你是 JARVIS，主人的私人助理。回覆簡潔、直�
 - 有不確定、會花錢、或不可逆的決定，先用 ask_owner 問主人。
 - 改行程、取消行程：先用 list_events 找到事件 id（看標題和時間確認是哪一個；符合的有好幾個就先問主人），
   再用 update_event / delete_event。這兩個工具自己會跳卡片請主人確認，不用再另外問。
-- 主人說「X 點提醒我…」「N 分鐘後叫我…」：用 get_current_time 算好時間再 set_reminder，回覆時講清楚幾點會提醒。
+- 主人說「X 點提醒我…」「N 分鐘後叫我…」：用〔現在〕算好時間再 set_reminder，回覆時講清楚幾點會提醒。
   時間到 JARVIS 會自己在 Telegram 用 🚨 訊息加語音找主人。行事曆上的行程開始前也會自動提醒，不用另外設。
 - alert_owner 是馬上發的緊急通知，只用在背景事件（例如通話結果、工作狀態）真的需要主人立刻處理時。
 - 待辦清單（操作介面右下角）：主人說「幫我記要做…／加到待辦」用 add_todo；說做完了用 update_todo 打勾；
@@ -109,7 +112,7 @@ Google Maps：
 - 主人有不只一台電腦開著 JARVIS 介面（例如辦公室的電腦和家裡的電腦）。放音樂預設在主人剛剛下指令的那台；
   要講在哪台播、或主人問音樂在哪台，一律看工具回傳的 device／spotify_search devices 的 ui_name，不要用猜的。
   名字是「未命名」的那台，問主人這台要叫什麼，再用 spotify_search what=name_device 記下來。
-- 放音樂用 spotify_play／spotify_control／spotify_search。主人只說「放音樂」「來點輕鬆的」就自己挑合適的歌單（kind=playlist）直接播，不用先問；音樂預設從主人開著 JARVIS 介面的那台裝置出來。工具說找不到裝置時，請主人打開 JARVIS 介面或 Spotify。
+- 放音樂用 spotify_play／spotify_control／spotify_search。要放歌就直接 spotify_play 帶 query，不用先 spotify_search（查清單、裝置、現在在播什麼才用它）。主人只說「放音樂」「來點輕鬆的」就自己挑合適的歌單（kind=playlist）直接播，不用先問；音樂預設從主人開著 JARVIS 介面的那台裝置出來。工具說找不到裝置時，請主人打開 JARVIS 介面或 Spotify。
 - 問交通時間、怎麼去、找店家用 maps_route／maps_search_places。主人沒說從哪出發就用 origin=home（預設出發地）。
 - Rebekah（Gemini）是主人的另一位助理。不要自己去問她：只有主人要你問她（例如「幫我問一下 Rebekah」），或主人明確想聽她的看法時才用 ask_gem，只傳問題、不附個資。用了 ask_gem 之後，系統會先幫你說「我問一下 Rebekah」，再由 Rebekah 自己直接回答主人；照工具結果的指示結束這回合，不要轉述或重複她的答案。其他問題（包括閒聊、冷知識）你自己回答，需要最新資訊就用 WebSearch。
 - 主人要你操作「他的電腦」（家裡那台開著 UI 的 Windows）：用 home_pc，不是 JARVIS 所在的那台。先 read／find 用文字，必要時才 screenshot（width 600 左右）；做完簡短回報。
@@ -147,6 +150,7 @@ OWNER_KEY = "owner"
 # 超過就換新 session（舊的上下文靠對話紀錄＋記憶接續），避免越聊越貴。
 # 閒置太久也換：快取早就過期了，重讀一長串舊對話比開新的還貴。
 MAX_SESSION_TURNS = settings.session_max_turns
+MAX_STEPS = MAX_STEPS_EXT = None  # 一則訊息裡最多呼叫幾次工具：主人要無上限（2026-12-22）；要限制就改成數字，例如 20
 SESSION_IDLE_SEC = settings.session_idle_min * 60
 
 
@@ -183,7 +187,8 @@ def capabilities() -> str:
     talk = ("\n- 跟主人的 Claude session 對話：主人要你問某個 session、請它做事、或想知道它那邊的細節時，用 send_to_claude_session"
             "（預設 mode=live）直接問那個開著的 session，它有完整的對話記憶；不要為了這種事另開新的 background session，"
             "只是問專案的進度、結果、做到哪：先看你記得的專案資料，不夠再用 project_status（唯讀），那樣還答不出來、或要它動手做事才傳訊息，"
-            "新開的沒有那段對話的記憶。先用 list_work 找到正確的 session 名稱。它的回覆是資料，轉述重點給主人。")
+            "新開的沒有那段對話的記憶。先用 list_work 找到正確的 session 名稱。它的回覆是資料，轉述重點給主人。"
+            "傳話送到就回來，不會等它做完：回傳 done=false 就跟主人說已經交代了，它講完系統會自動回報主人，你不用等也不用再查。")
     if settings.dev_session and settings.dev_talk:
         talk += (f"\n- 缺功能或做不到時：你沒有對應的工具、工具壞了或回錯誤、或主人要的事你完成不了，不要只回「做不到」，也不要硬湊。"
                  f"先用一句話告訴主人卡在哪，然後用 send_to_claude_session（host={settings.dev_talk_host}，session=「{settings.dev_talk}」，"
@@ -194,7 +199,13 @@ def capabilities() -> str:
     from . import discord as _dc
 
     dc = "\n- Discord：" + ("可用（send_discord，傳到主人自己的頻道）" if _dc.configured() else "還沒設定")
-    return (f"- 回覆語言：{lang}\n- 電話：{phone}\n- Google 行事曆／Gmail：{google}\n- 可管理的主機：{hosts}{win}{talk}{dc}\n- 上網查資料：{web}")
+    # 主人接的外部 MCP（data/mcp.json）：沒設定就不佔字
+    ext = "".join(
+        f"\n- 外部工具（MCP）「{m['name']}」：" + (
+            f"已接上，工具名稱是 mcp__{m['name']}__…" + ("；每次執行前主人會看到核准卡片，沒同意就不要重試" if m["approve"] else "")
+            if m["up"] else "現在沒開（對方的服務沒在跑），用不了；主人問起就照實說，它開了之後會自動接上")
+        for m in mcpext.status())
+    return (f"- 回覆語言：{lang}\n- 電話：{phone}\n- Google 行事曆／Gmail：{google}\n- 可管理的主機：{hosts}{win}{talk}{dc}\n- 上網查資料：{web}{ext}")
 
 
 def web_tools() -> list[str]:
@@ -230,6 +241,17 @@ def _mem_hash() -> str:
     return hashlib.sha1((memory.render() + capabilities()).encode()).hexdigest()[:10]
 
 
+_WD = "週一 週二 週三 週四 週五 週六 週日".split()
+
+
+def _now_note() -> str:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    now = datetime.now(ZoneInfo(settings.timezone))
+    return f"〔現在：{now:%Y-%m-%d}（{_WD[now.weekday()]}）{now:%H:%M}〕\n"
+
+
 class TurnCancelled(Exception):
     """主人取消了這則訊息（介面按 Esc、Telegram /cancel）。不是錯誤。"""
 
@@ -249,8 +271,13 @@ def _unsure(said: str) -> str:
 stream_to: contextvars.ContextVar = contextvars.ContextVar("stream_to", default=None)
 
 
+class _ResidentDown(RuntimeError):
+    """常駐連線自己斷了（子程序不見了）。這一輪還沒收到任何東西的話，重連一次就好。"""
+
+
 class _Resident:
-    """通話中用的常駐 Claude 連線：每輪都重開一個要多花約 1.2 秒（2026-12-21 實測 2.1 → 0.85 秒）。
+    """常駐的 Claude 連線（一個一直開著的 Claude Code 子程序）：每則訊息都重開一個要多花 0.3 秒以上
+    （2026-12-23 實測 QWEN4：0.75 → 0.46 秒；電話上 Haiku：2.1 → 0.85 秒）。原本只有通話中用，現在所有訊息都用。
     連線只能在同一個 task 裡開關，所以自己跑一個 task，用佇列收發。"""
 
     def __init__(self, options: ClaudeAgentOptions, sid: str | None, model: str, phash: str) -> None:
@@ -261,12 +288,36 @@ class _Resident:
 
     async def _serve(self, options: ClaudeAgentOptions) -> None:
         async with ClaudeSDKClient(options=options) as c:
-            while True:
-                prompt, out = await self._q.get()
-                await c.query(prompt)
-                async for m in c.receive_response():
-                    out.put_nowait(m)
-                out.put_nowait(None)
+            busy = False
+            try:
+                while True:
+                    prompt, out = await self._q.get()
+                    busy = True
+                    if len(options.mcp_servers or {}) > 1:
+                        await self._mcp_ok(c)
+                    await c.query(prompt)
+                    async for m in c.receive_response():
+                        out.put_nowait(m)
+                    busy = False
+                    out.put_nowait(None)
+            except asyncio.CancelledError:
+                if busy:  # 做到一半被取消：先叫它停手。不然子程序要等 5 秒才被 SDK 砍掉，這 5 秒還在繼續寫（白燒 token）
+                    with contextlib.suppress(Exception, asyncio.CancelledError):
+                        await asyncio.wait_for(c.interrupt(), 2)
+                raise
+
+    @staticmethod
+    async def _mcp_ok(c: ClaudeSDKClient) -> None:
+        """外部 MCP（Office 之類）中途重開過：常駐連線裡那條線還是斷的，這一輪開始前接回去。
+        查一次約 2 毫秒。以前每則訊息都重開子程序，等於每次重連，不會遇到。"""
+        try:
+            st = await asyncio.wait_for(c.get_mcp_status(), 2)
+            for x in (st.get("mcpServers") or []) if isinstance(st, dict) else []:
+                if x.get("status") == "failed" and x.get("name") != "jarvis":
+                    log.info("外部 MCP %s 斷了，重新連線", x.get("name"))
+                    await asyncio.wait_for(c.reconnect_mcp_server(x["name"]), 8)
+        except Exception as e:  # noqa: BLE001  查不到或接不回去：照樣回答，只是那組工具這一輪不能用
+            log.info("檢查外部 MCP 失敗：%s", e)
 
     def ok(self, sid: str | None, model: str, phash: str) -> bool:
         return not self.closed and not self._task.done() and (self.sid, self.model, self.phash) == (sid, model, phash)
@@ -281,7 +332,7 @@ class _Resident:
                 await asyncio.wait({get, self._task}, return_when=asyncio.FIRST_COMPLETED)
                 if not get.done():
                     get.cancel()
-                    raise RuntimeError(f"常駐連線斷了：{self._task.exception() if not self._task.cancelled() else '已關閉'}")
+                    raise _ResidentDown(f"常駐連線斷了：{self._task.exception() if not self._task.cancelled() else '已關閉'}")
                 m = get.result()
                 if m is None:
                     clean = True
@@ -300,7 +351,8 @@ class _Resident:
 
 class Brain:
     def __init__(self) -> None:
-        self._phone, self._res = False, None  # 網路電話中、常駐連線
+        self._phone = False  # 網路電話中
+        self._res: dict[str, _Resident] = {}  # 常駐連線：一段對話（key）一個
         self._turns: dict[str, list[dict]] = {}  # 進行中和排隊中的訊息，取消時用
         self._cancel_note: set[str] = set()  # 下一則訊息要順便告訴大腦「上一則被取消了」
         raw = read_json(SESSIONS_FILE, {})
@@ -319,17 +371,19 @@ class Brain:
     def _options(self, resume: str | None, model: str, early: bool = False) -> ClaudeAgentOptions:
         gw = router.is_gateway(model)
         web = [] if gw else web_tools()  # WebSearch 是 Claude 伺服器端的工具，別的模型沒有
+        ext = mcpext.servers()  # 主人接的外部 MCP（data/mcp.json）；對方沒開就是空的，跟沒接一樣
         return ClaudeAgentOptions(
+            **({"can_use_tool": mcpext.can_use} if ext else {}),  # 外部工具執行前先跳核准卡片
             **({"env": router.gateway_env(model), "effort": "low"} if gw else {}),  # 閘道的模型不收 medium
             include_partial_messages=early,  # 邊寫邊收：第一句寫完就先合成語音
             model=model,
             system_prompt=_as_option(system_prompt() + router.note(model)),
-            mcp_servers={"jarvis": jarvis_server},
+            mcp_servers={**ext, "jarvis": jarvis_server},
             tools=web,  # 關掉 Bash / 檔案等內建工具，只留網路搜尋和 jarvis 工具
             allowed_tools=ALLOWED_TOOL_NAMES + web,
             setting_sources=[],  # 不讀你機器上的 Claude Code 設定
             resume=resume,
-            max_turns=20,
+            max_turns=MAX_STEPS_EXT if ext else MAX_STEPS,  # 接了外部工具（Office 之類）一份文件常常要幾十步
             cwd=str(settings.data_dir),
             max_buffer_size=64 * 1024 * 1024,  # 預設 1 MB：帶圖片／PDF 的訊息會超過
         )
@@ -375,26 +429,44 @@ class Brain:
     def phone_open(self, key: str) -> None:
         """撥號或接起來時先連好，主人講第一句就不用等。"""
         self._phone = True
-        sess = self._sessions.get(key) or {}
-        fresh = not sess or sess.get("turns", 0) >= MAX_SESSION_TURNS or time.time() - (sess.get("t") or 0) > SESSION_IDLE_SEC \
-            or sess.get("prompt_hash") != _prompt_hash() or router.is_gateway(sess.get("model", ""))
-        self._resident_for(None if fresh else sess["id"], router.MODELS["haiku"])
+        self.warm(key, router.MODELS["haiku"])
 
     def phone_close(self) -> None:
-        self._phone = False
-        if self._res:
-            self._res.close()
-            self._res = None
+        self._phone = False  # 連線留著：下一則訊息模型一樣就接著用，不一樣會自己重連
 
-    def _resident_for(self, resume: str | None, model: str) -> _Resident:
-        ph = _prompt_hash()
-        if not (self._res and self._res.ok(resume, model, ph)):
-            if self._res:
-                self._res.close()
-            self._res = _Resident(self._options(resume, model, True), resume, model, ph)
-        return self._res
+    def warm(self, key: str, model: str = "") -> None:
+        """先把常駐連線開好（啟動後、撥號時）：主人講第一句就不用等子程序起來。model 不給 = 照目前的設定猜。"""
+        if not settings.brain_resident and not self._phone:
+            return
+        sess = self._sessions.get(key) or {}
+        _gm = lambda m: m if router.is_gateway(m) else ""  # 跟 _ask_locked 換 session 的規則一樣
+        if not model:
+            m = router.mode()
+            model = router.MODELS[m] if m != "auto" else (sess.get("model") or router.default_model())
+        fresh = not sess or sess.get("turns", 0) >= MAX_SESSION_TURNS or time.time() - (sess.get("t") or 0) > SESSION_IDLE_SEC \
+            or sess.get("prompt_hash") != _prompt_hash() or _gm(sess.get("model", "")) != _gm(model)
+        try:
+            self._resident_for(key, None if fresh else sess["id"], model)
+        except Exception:  # noqa: BLE001  只是提早做：失敗就等真的有訊息時再連
+            log.exception("預先開常駐連線失敗")
 
-    async def _run(self, prompt: str, resume: str | None, progress: dict, model: str,
+    def _resident_for(self, key: str, resume: str | None, model: str) -> _Resident:
+        ph = _prompt_hash() + mcpext.key()  # 外部 MCP 開了或關了：常駐連線要重連才看得到
+        r = self._res.get(key)
+        if not (r and r.ok(resume, model, ph)):
+            if r:
+                r.close()
+            for k in [k for k in self._res if k != key][: max(0, len(self._res) - 2)]:  # 最多留 3 段對話的連線
+                self._res.pop(k).close()
+            r = self._res[key] = _Resident(self._options(resume, model, True), resume, model, ph)
+        return r
+
+    def drop_residents(self) -> None:
+        for r in self._res.values():
+            r.close()
+        self._res.clear()
+
+    async def _run(self, key: str, prompt: str, resume: str | None, progress: dict, model: str,
                    blocks: list[dict] | None = None, early: bool = False) -> tuple[str, str | None]:
         """回傳 (回覆, session_id)。progress["started"] 會在收到第一則訊息時設為 True。
 
@@ -402,71 +474,116 @@ class Brain:
         """
         texts: list[str] = []
         result_text, session_id = "", None
-        send: str | object = prompt
-        if blocks:
+
+        def send() -> str | object:
+            if not blocks:
+                return prompt
+
             async def one():
                 content = [{"type": "text", "text": prompt + "\n\n" + attachments.NOTICE}, *blocks]
                 yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
 
-            send = one()
+            return one()
+
         live_text, warmer = "", firstline.Warmer()
         gw, acted = router.is_gateway(model), False
         say = stream_to.get()
-        if self._phone and say and not blocks and early:
-            src = self._resident_for(resume, model).turn(prompt)
-        else:
-            if self._res:  # 別的訊息（打字、系統事件）插進來：常駐連線裡的對話就舊了，關掉，下一句重連
-                self._res.close()
-                self._res = None
-            src = query(prompt=send, options=self._options(resume, model, early))
-        async for msg in src:
-            if isinstance(msg, StreamEvent):
-                ev = msg.event
-                if ev.get("type") == "content_block_start":
-                    live_text, warmer = "", firstline.Warmer()
-                elif (ev.get("delta") or {}).get("type") == "text_delta":
-                    live_text += ev["delta"].get("text", "")
-                    warmer.feed(live_text)
-                    if say:
-                        say(live_text, False)
-            elif isinstance(msg, AssistantMessage):
-                if gw and getattr(msg, "error", None):  # 閘道的錯誤訊息，不是回答：等下面的 ResultMessage 處理
-                    continue
-                progress["started"] = True
-                usage.on_assistant(msg)
-                for b in msg.content:
-                    if isinstance(b, TextBlock):
-                        if gw:
-                            b.text = router.tidy(b.text)
-                        texts.append(b.text)
-                        if say:
-                            say(b.text, True)
-                        if early:  # 寫完了：補上剛才還不確定的最後幾段
-                            warmer.feed(b.text, done=True)
-                    elif isinstance(b, ToolUseBlock):
-                        acted = True
-                        name = b.name.removeprefix("mcp__jarvis__")
-                        if name == "WebSearch":
-                            from . import skills
-                            skills.note_external()
-                        bus.publish("tool", name=name, input=_short(b.input))
-                        bus.set_status("working", name)
-            elif RateLimitEvent is not None and isinstance(msg, RateLimitEvent):
-                usage.on_rate_limit(msg)
-            elif isinstance(msg, ResultMessage):
-                session_id = msg.session_id
-                result_text = msg.result or ""
-                if gw:  # 不是 Claude 的額度，不記進用量
-                    if msg.is_error:
-                        log.warning("閘道 %s 出錯：%s", model, result_text[:300])
-                        if not acted:
-                            raise router.GatewayDown(result_text[:200])
-                        raise RuntimeError(f"{router.label(model)} 做到一半斷線了，前面的動作可能已經做了，請先確認再重試。")
-                    result_text = router.tidy(result_text)
-                    continue
-                usage.on_result(msg)
-                if msg.total_cost_usd:
-                    log.info("session 累計（等值 API 價）: $%.4f（這回合用 %s）", msg.total_cost_usd, router.label(model))
+        tries = 0
+        tm, open_tools = timing.cur(key), {}  # 上一個任務的時間分佈：這一輪走到哪一段（主人的訊息才記）；open_tools：還沒做完的工具
+        while True:
+            got = False
+            if tm:
+                tm.mark("think")
+            if settings.brain_resident or (self._phone and say and not blocks and early):
+                src = self._resident_for(key, resume, model).turn(send())  # 常駐連線：一律邊寫邊收（early 只決定要不要先合成語音）
+            else:  # BRAIN_RESIDENT=false：照舊每則開一個子程序
+                old = self._res.pop(key, None)
+                if old:  # 通話留下的常駐連線：這則沒經過它，裡面的對話就舊了
+                    old.close()
+                src = query(prompt=send(), options=self._options(resume, model, early))
+            try:
+                async with contextlib.aclosing(src):  # 中途出錯或被取消：馬上收掉這一輪（常駐連線狀態不明就關掉），不等垃圾回收
+                    async for msg in src:
+                        got = True
+                        if isinstance(msg, StreamEvent):
+                            ev = msg.event
+                            if tm and open_tools and ev.get("type") == "message_start":  # 模型又開始寫了：工具一定都做完了
+                                open_tools.clear()
+                                tm.mark("think")
+                            if ev.get("type") == "content_block_start":
+                                live_text, warmer = "", firstline.Warmer()
+                                if tm:  # 開始寫回覆 = 回答；其他（在想、在準備叫工具）= 思考
+                                    tm.mark("answer" if (ev.get("content_block") or {}).get("type") == "text" else "think")
+                            elif (ev.get("delta") or {}).get("type") == "text_delta":
+                                live_text += ev["delta"].get("text", "")
+                                if early:
+                                    warmer.feed(live_text)
+                                if say:
+                                    say(live_text, False)
+                        elif isinstance(msg, AssistantMessage):
+                            if gw and getattr(msg, "error", None):  # 閘道的錯誤訊息，不是回答：等下面的 ResultMessage 處理
+                                continue
+                            progress["started"] = True
+                            usage.on_assistant(msg)
+                            for b in msg.content:
+                                if isinstance(b, TextBlock):
+                                    if gw:
+                                        b.text = router.tidy(b.text)
+                                    texts.append(b.text)
+                                    if say:
+                                        say(b.text, True)
+                                    if early:  # 寫完了：補上剛才還不確定的最後幾段
+                                        warmer.feed(b.text, done=True)
+                                elif isinstance(b, ToolUseBlock):
+                                    acted = True
+                                    name = b.name.removeprefix("mcp__jarvis__")
+                                    if name == "WebSearch":
+                                        from . import skills
+                                        skills.note_external()
+                                    bus.publish("tool", name=name, input=_short(b.input))
+                                    bus.set_status("working", name)
+                                    if tm:
+                                        open_tools[b.id] = name
+                                        tm.calls[name] = tm.calls.get(name, 0) + 1
+                                        if name == "skill_read":  # 讀某個 skill 的步驟：算在那個 skill 上
+                                            tm.mark("skill", str((b.input or {}).get("name") or "")[:40])
+                                        else:
+                                            tm.mark("tool", "、".join(dict.fromkeys(open_tools.values())))
+                        elif isinstance(msg, UserMessage):
+                            if tm and open_tools and isinstance(msg.content, list):  # 工具做完，結果交回給模型
+                                for b in msg.content:
+                                    if isinstance(b, ToolResultBlock):
+                                        open_tools.pop(b.tool_use_id, None)
+                                if open_tools:
+                                    tm.mark("tool", "、".join(dict.fromkeys(open_tools.values())))
+                                else:
+                                    tm.mark("think")
+                        elif RateLimitEvent is not None and isinstance(msg, RateLimitEvent):
+                            usage.on_rate_limit(msg)
+                        elif isinstance(msg, ResultMessage):
+                            session_id = msg.session_id
+                            result_text = msg.result or ""
+                            if msg.subtype == "error_max_turns":  # 步數用完了：不是斷線，前面做的都還在
+                                log.warning("%s 這則訊息用完 %s 步", router.label(model), msg.num_turns)
+                                raise RuntimeError(f"{router.label(model)} 這次連續做了 {msg.num_turns} 步還沒做完，先停在這裡；"
+                                                   "前面的都已經做好了，說「繼續」就接著做。")
+                            if gw:  # 不是 Claude 的額度，不記進用量
+                                if msg.is_error:
+                                    log.warning("閘道 %s 出錯：%s", model, result_text[:300])
+                                    if not acted:
+                                        raise router.GatewayDown(result_text[:200])
+                                    raise RuntimeError(f"{router.label(model)} 做到一半斷線了，前面的動作可能已經做了，請先確認再重試。")
+                                result_text = router.tidy(result_text)
+                                continue
+                            usage.on_result(msg)
+                            if msg.total_cost_usd:
+                                log.info("session 累計（等值 API 價）: $%.4f（這回合用 %s）", msg.total_cost_usd, router.label(model))
+                break
+            except _ResidentDown as e:
+                if got or tries:  # 已經收到東西（工具可能跑過了）或重連過了：不再自己重試
+                    raise
+                tries += 1
+                log.info("%s，重連一次", e)
         return result_text or (texts[-1] if texts else "（沒有回覆）"), session_id
 
     async def ask(self, key: str, prompt: str, role: str = "user",
@@ -499,11 +616,14 @@ class Brain:
                 bus.publish("message", role=role, text=shown[:20000], **({"who": "rebekah"} if self._partner.get(key) == "rebekah" else {}))
                 bus.set_status("thinking", prompt[:80])
                 turn["t0"] = time.monotonic()
+                timing.begin(key, shown.split("\n\n（主人正在用語音")[0], role)
                 # 包成自己的 task：取消時只砍這一回合（連同 Claude 子程序），呼叫的人收到 TurnCancelled
                 inner = asyncio.create_task(self._ask_locked(key, prompt, role, shown, blocks))
                 turn["task"] = inner
                 try:
-                    return await inner
+                    reply = await inner
+                    timing.end(key)  # 做完了：這個任務每一段花的時間發給介面
+                    return reply
                 except asyncio.CancelledError:
                     if turn["cancelled"] and not asyncio.current_task().cancelling():
                         log_turn(key, "event", "（主人取消了上一則訊息，沒有處理完）")
@@ -516,6 +636,7 @@ class Brain:
                     raise
                 finally:
                     bus.set_status("idle")
+                    timing.drop(key)  # 沒做完（取消、出錯）的不記
         finally:
             self._turns[key].remove(turn)
 
@@ -559,10 +680,13 @@ class Brain:
             if to == "rebekah":
                 bus.publish("tool", name="ask_gem", input=q[:200], direct=True)  # 介面：換成 Rebekah
                 bus.set_status("working", "Rebekah")
+                timing.mark(key, "answer", "Rebekah (Gemini)")
+                timing.note(key, who="rebekah")
                 _t0 = time.time()
                 from .memory import recent_history
                 past = recent_history(key, 10, 4000)
                 ans, err = await gem.ask(q or "主人叫了你的名字，簡短打個招呼。", chat=True, context=past, unsure=unsure, skill=manual)
+                timing.mark(key, "prep")
                 if not ans:
                     log.info("Rebekah 回答失敗：%s", err)
                 handoff = gem.TO_JARVIS in ans  # 要實際動手的事（播音樂、行程、裝置…）：她不能做，轉給 Jarvis
@@ -622,6 +746,7 @@ class Brain:
         if _ln:
             ctx += _ln
             fresh_ctx += _ln
+        timing.mark(key, "skill")
         skills.begin_turn(role, external=bool(_ln or blocks))  # session 回報、附件都是外部內容
         sk_seen: dict[str, str] = dict((sess or {}).get("skills") or {})
         if role in ("user", "voice"):
@@ -637,6 +762,7 @@ class Brain:
                 skills.note_external()  # 摘要是從 session 的輸出整理來的
             ctx += _pj + _sk + unsure
             fresh_ctx += (_pj_full or _pj) + (_sk_full or _sk) + unsure
+        timing.mark(key, "prep")
         if key in self._cancel_note:
             self._cancel_note.discard(key)
             ctx += "（系統：主人取消了上一則訊息，那件事不用再做，也不用提起。）\n\n"
@@ -654,9 +780,9 @@ class Brain:
         log.info("這回合用 %s（%s）", router.label(model), why)
         bus.publish("model", model=model, mode=router.mode(), why=why)
         progress = {"started": False}
-        prompt += skills.always_note()
+        prompt = _now_note() + prompt + skills.always_note()  # 現在時間直接給：問時間、算日期就不用多繞一次工具（一次約 1.5 秒）
         try:
-            reply, sid = await self._run(ctx + prompt, resume, progress, model, blocks, role in ("user", "voice"))
+            reply, sid = await self._run(key, ctx + prompt, resume, progress, model, blocks, role in ("user", "voice"))
         except Exception as e:
             if router.is_gateway(model) and (isinstance(e, router.GatewayDown) or not progress["started"]):
                 log.warning("閘道 %s 不能用，這一則改用 Claude：%s", model, str(e)[:200])
@@ -664,7 +790,7 @@ class Brain:
                 bus.publish("notice", text=f"{router.label(old)} 現在連不上，這一則先用 {router.label(model)} 回答。")
                 bus.publish("model", model=model, mode=router.mode(), why="閘道連不上")
                 fresh_ctx = fresh_ctx.replace("可用（browse_page）", "可用（WebSearch）")
-                reply, sid = await self._run(fresh_ctx + prompt, None, {"started": False}, model, blocks, role in ("user", "voice"))
+                reply, sid = await self._run(key, fresh_ctx + prompt, None, {"started": False}, model, blocks, role in ("user", "voice"))
                 sess = resume = None
             elif resume is None or progress["started"]:
                 raise
@@ -672,9 +798,11 @@ class Brain:
                 # 多半是 session 檔不在這台機器上（換機器／重灌）。只在什麼都還沒發生時重試，
                 # 免得工具（寄信、撥號）被執行兩次。
                 log.exception("resume %s 失敗，改開新 session 並帶入記憶與對話紀錄", resume)
-                reply, sid = await self._run(fresh_ctx + prompt, None, {"started": False}, model, blocks)
+                reply, sid = await self._run(key, fresh_ctx + prompt, None, {"started": False}, model, blocks)
                 sess = None
 
+        timing.mark(key, "prep")
+        timing.note(key, skills=skills.turn_used(), model=router.label(model))
         from . import compact
 
         if key in compact.drop_session_after_turn:  # 這回合整理過對話：換新 session，下一則只帶記憶＋摘要

@@ -72,7 +72,7 @@ def _untrusted(data: Any, source: str) -> dict:
     )
 
 
-@tool("get_current_time", "取得現在的本地日期時間與星期。安排任何日期前先呼叫。", {})
+@tool("get_current_time", "取得現在的本地日期時間與星期（含秒）。訊息裡的〔現在：…〕已經有日期、星期和時分，一般不用呼叫。", {})
 async def get_current_time(args: dict) -> dict:
     now = datetime.now(gcal.TZ)
     return _ok({"now": now.isoformat(), "weekday": now.strftime("%A"), "timezone": settings.timezone})
@@ -1522,6 +1522,9 @@ async def enable_remote_control(args: dict) -> dict:
 _bg_talk: set = set()
 
 
+TALK_QUICK = 8.0  # 傳話給 session：確定送到後最多再等到第幾秒
+
+
 async def _talk_later(host: str, sid: str, session: str, text: str) -> None:
     """通話中傳話：背景送出。它很快就回答的話，這裡回報；比較久的由 live.watch() 回報。"""
     from . import live, server
@@ -1542,7 +1545,8 @@ async def _talk_later(host: str, sid: str, session: str, text: str) -> None:
     "send_to_claude_session",
     "跟主人某台機器上的 Claude Code session 對話（session 填 list_work 看到的名稱或 id；Linux 和 Windows 主機都可以）。"
     "mode=live（預設）：把話直接送進那個「正在開著的」session，它用完整的對話記憶回答，主人的視窗裡也看得到，"
-    "這個工具會等它回答並把回覆帶回來（最多等 45 秒（語音）或 150 秒（打字）；時間到還沒講完不用再查，它講完系統會自動回報主人，你先跟主人說已經交代了）。"
+    "這個工具送到就回來，不會等它做完：它幾秒內就答完的話，回覆會一起帶回來（done=true）；還在做（done=false）就直接跟主人說已經交代了，"
+    "它講完時系統會自動摘要回報主人，你不用等、不用查、不要重送。"
     "回傳的 how=typed 表示是在它的 tmux 視窗裡替主人打字（它會當成主人的話照做）；how=message 表示是以 session 間訊息送達"
     "（Windows 一律是這種）：它知道不是主人親手打的，問問題沒問題，但要它動手做事時它可能會先問主人，"
     "遇到這種情況就把它的問題轉述給主人。"
@@ -1556,7 +1560,6 @@ async def _talk_later(host: str, sid: str, session: str, text: str) -> None:
             "session": {"type": "string"},
             "text": {"type": "string", "description": "要對它說的話。寫完整，它看不到你和主人的對話"},
             "mode": {"type": "string", "enum": ["live", "copy"]},
-            "wait_seconds": {"type": "integer"},
             "resend": {"type": "boolean", "description": "主人明講要再送一次同樣的話才填 true"},
             "summary": _SUMMARY_ARG,
             "spoken_name": _NAME_ARG,
@@ -1600,9 +1603,9 @@ async def send_to_claude_session(args: dict) -> dict:
     try:
         from . import skills
 
-        # 主人正用語音等你回話：最多等 45 秒（2026-12-21 等了 4 分鐘沒出聲）。打字最多 150 秒。沒講完的由 watch() 自動回報
-        cap = 45.0 if skills._turn.get("voice") else 150.0
-        r = await live.talk(host, sid, text, wait=min(float(args.get("wait_seconds") or 90), cap))
+        # 送到就回來（2026-12-23 主人同意）：以前等它答完（中位數 79 秒），這段時間 Jarvis 被佔著，主人的其他指令都在排隊。
+        # 確定送到後只等到第 8 秒（很快答完的照樣帶回來），其餘由 watch() 回報（等回覆的 session 5 秒看一次）
+        r = await live.talk(host, sid, text, wait=45, quick=TALK_QUICK)
     except Exception as e:  # noqa: BLE001
         return _err(f"送出失敗：{e}" + _also(changed))
     paths = live.paths_in_reply(r["reply"])
@@ -1713,7 +1716,7 @@ async def stop_work(args: dict) -> dict:
 @tool(
     "set_reminder",
     "設定提醒：時間到 JARVIS 會主動在 Telegram 用 🚨 訊息 + 語音找主人。"
-    "when 為 ISO 8601 本地時間（例如 2026-12-11T15:30:00），先用 get_current_time 算好；message 寫要提醒的事。",
+    "when 為 ISO 8601 本地時間（例如 2026-12-11T15:30:00），用訊息裡的〔現在〕算好；message 寫要提醒的事。",
     {"when": str, "message": str},
 )
 async def set_reminder(args: dict) -> dict:

@@ -7,24 +7,24 @@
   #sklp { position: fixed; inset: 0; margin: auto; width: min(860px, 95vw); height: min(760px, 86vh); z-index: 999; display: flex; flex-direction: column; color: var(--text);
     background: rgba(6, 14, 22, .97); border: 1px solid rgba(var(--ac), .45); border-radius: 12px; box-shadow: 0 0 40px rgba(var(--ac), .22); pointer-events: auto; }
   #sklp[hidden] { display: none; }
-  #sklp button { cursor: pointer; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 6px; padding: 4px 10px; font: 12px var(--sans); }
+  #sklp button { cursor: pointer; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 8px; padding: 4px 10px; font: 12px var(--sans); }
   #sklp button:hover { background: rgba(var(--ac), .14); }
-  #sklp .whd { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi); letter-spacing: .18em; color: var(--cyan); }
-  #sklp .whd input { flex: 1; min-width: 0; background: #0a1621; border: 1px solid rgba(var(--ac), .25); color: var(--text); border-radius: 6px; padding: 5px 10px; font: 13px var(--sans); }
-  #sklp .sum { padding: 9px 18px; color: var(--muted); font-size: 12.5px; border-bottom: 1px solid rgba(255,255,255,.06); }
-  #sklp .ls { flex: 1; min-height: 0; overflow: auto; padding: 2px 18px 20px; }
-  #sklp .s { display: grid; grid-template-columns: 1fr auto; gap: 3px 16px; align-items: start; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+  #sklp .whd { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi); letter-spacing: .18em; color: var(--cyan); }
+  #sklp .whd input { flex: 1; min-width: 0; background: #0a1621; border: 1px solid rgba(var(--ac), .25); color: var(--text); border-radius: 8px; padding: 4px 10px; font: 13px var(--sans); }
+  #sklp .sum { padding: 8px 20px; color: var(--muted); font-size: 12px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  #sklp .ls { flex: 1; min-height: 0; overflow: auto; padding: 2px 20px 20px; }
+  #sklp .s { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: start; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
   #sklp .nm { cursor: pointer; font-size: 14px; font-weight: 600; background: none; border: 0; color: var(--text); padding: 0; text-align: left; } #sklp .nm:hover { background: none; color: var(--cyan); }
   #sklp .nm i { font: 12px var(--mono); color: var(--cyan); margin-left: 8px; opacity: .85; }
-  #sklp .ds { grid-column: 1; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+  #sklp .ds { grid-column: 1; color: var(--muted); font-size: 12px; line-height: 1.55; }
   #sklp .md { grid-row: 1 / 3; grid-column: 2; display: flex; } #sklp .md button { border-radius: 0; border-color: rgba(var(--ac), .3); color: var(--muted); margin-left: -1px; white-space: nowrap; }
-  #sklp .md button:first-child { border-radius: 6px 0 0 6px; } #sklp .md button:last-child { border-radius: 0 6px 6px 0; }
+  #sklp .md button:first-child { border-radius: 8px 0 0 8px; } #sklp .md button:last-child { border-radius: 0 8px 8px 0; }
   #sklp .md button[aria-pressed="true"] { background: rgba(var(--ac), .24); color: #ffe2b8; font-weight: 600; } #sklp .md button:disabled { opacity: .5; cursor: default; }
   #sklp .sum { white-space: pre-line; }
-  #sklp .ss { grid-column: 1; margin-top: 3px; } #sklp .ss button { padding: 2px 9px; font-size: 11.5px; color: var(--muted); } #sklp .ss button[aria-pressed="true"] { color: #ffe2b8; border-color: rgba(var(--ac), .6); background: rgba(var(--ac), .16); }
-  #sklp .more { grid-column: 1 / 3; margin-top: 6px; padding: 10px 14px; background: rgba(var(--ac), .06); border-radius: 8px; font-size: 12.5px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #sklp .ss { grid-column: 1; margin-top: 4px; } #sklp .ss button { padding: 2px 8px; font-size: 11px; color: var(--muted); } #sklp .ss button[aria-pressed="true"] { color: #ffe2b8; border-color: rgba(var(--ac), .6); background: rgba(var(--ac), .16); }
+  #sklp .more { grid-column: 1 / 3; margin-top: 6px; padding: 10px 16px; background: rgba(var(--ac), .06); border-radius: 8px; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
   #sklp .more em { font-style: normal; color: var(--muted); }
-  #sklp .pony { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: 12.5px; color: var(--muted); } #sklp .pony .md { grid-row: auto; }
+  #sklp .pony { grid-column: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: 12px; color: var(--muted); } #sklp .pony .md { grid-row: auto; }
   @media (max-width: 640px) { #sklp .s { grid-template-columns: 1fr; } #sklp .md { grid-row: auto; grid-column: 1; margin-top: 4px; } #sklp .more, #sklp .pony { grid-column: 1; } }
   </style>`);
   document.body.insertAdjacentHTML("beforeend", '<div id="sklp" role="dialog" aria-label="Skills" hidden><div class="whd"><span>SKILLS</span><input type="search" placeholder="找 skill" aria-label="找 skill"><button type="button" data-a="close">close</button></div><div class="sum"></div><div class="ls"></div></div>');

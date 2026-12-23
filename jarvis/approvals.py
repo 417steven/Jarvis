@@ -41,10 +41,13 @@ class ApprovalBroker:
     def register_sender(self, send: SendPrompt) -> None:
         self._send = send
 
-    async def ask(self, question: str, options: list[str], timeout: float = 90, spoken: str = "", tag: str = "", edit: dict | None = None) -> str | None:
+    async def ask(self, question: str, options: list[str], timeout: float = 90, spoken: str = "", tag: str = "", edit: dict | None = None,
+                  passive: bool = False) -> str | None:
         """問擁有者一個問題；回傳選到的選項文字，逾時回傳 None。
 
         spoken：語音對話時念給主人聽的簡短版本（不念全文）；主人口頭回答也算數。
+        passive：卡片可能留很久（要不要重啟）：不念出來、不把狀態改成「等你確認」、重啟後不用提。
+        edit 有 when：最後一個選項用主人填的時間（restart.parse_when）；這個選項 Telegram 沒有。
         """
         req_id = uuid.uuid4().hex[:8]
         fut: asyncio.Future[str] = asyncio.get_running_loop().create_future()
@@ -53,23 +56,30 @@ class ApprovalBroker:
         self._cards[req_id] = {"question": question, **({"edit": edit} if edit else {})}
         now = time.monotonic()
         self._until[req_id] = [now + timeout, now + max(timeout, LONGEST)]
-        self._persist(req_id, question)
+        if not passive:
+            self._persist(req_id, question)
         self.spoken[req_id] = spoken or default_spoken(question, options)
         from . import sipcall
 
         bus.publish("approval", req_id=req_id, question=question, options=options,
-                    spoken=self.spoken[req_id], **({"edit": dict(edit)} if edit else {}), **({"silent": True} if sipcall.in_call() else {}))  # 通話中：電話那頭問，介面不念
+                    spoken=self.spoken[req_id], **({"edit": dict(edit)} if edit else {}), **({"silent": True} if passive or sipcall.in_call() else {}))  # 通話中：電話那頭問，介面不念
         prev_status = bus.state.get("status", "idle")
-        bus.set_status("waiting", question.splitlines()[0][:80])
+        from . import timing
+
+        if not passive:
+            bus.set_status("waiting", question.splitlines()[0][:80])
+            timing.hold(True)  # 等主人按的這段時間另外算
         answer = None
         try:
             if self._send is not None:  # 沒有 Telegram 時只在操作介面上問
-                await self._send(req_id, question[:3500], options)
+                await self._send(req_id, question[:3500], options[: (edit or {}).get("when", len(options))])
             while not fut.done() and (left := self._until[req_id][0] - time.monotonic()) > 0:  # 等的時候期限可能被延長
                 await asyncio.wait({fut}, timeout=left)
             answer = fut.result() if fut.done() else None
             return answer
         finally:
+            if not passive:
+                timing.hold(False)
             self._pending.pop(req_id, None)
             self._tags.pop(req_id, None)
             self._cards.pop(req_id, None)
@@ -78,13 +88,22 @@ class ApprovalBroker:
             self._persist(req_id, None)
             new = (edit or {}).get("new")
             bus.publish("approval_done", req_id=req_id, answer=answer, **({"edited": new} if answer == YES and new else {}))
-            bus.set_status(prev_status)
+            if not passive:
+                bus.set_status(prev_status)
 
     def drop(self, tag: str) -> None:
         """主人已經在別的地方回答了：把同一件事的卡片收掉（當作沒回答）。"""
         for rid, (fut, _) in self._pending.items():
             if tag and self._tags.get(rid) == tag and not fut.done():
                 fut.set_result(None)
+
+    def update(self, tag: str, edit: dict) -> None:
+        """卡片還在等的時候，內容變了：只換文字，主人正在填的不動。"""
+        for rid in [r for r, t in self._tags.items() if t == tag and "edit" in self._cards.get(r, {})]:
+            card = self._cards[rid]
+            card["edit"].update(edit)
+            card["question"] = f"{edit['head']}\n\n{edit['tail']}"
+            bus.send("approval_update", req_id=rid, **card)
 
     def pending(self) -> list[dict]:
         """給操作介面：目前等你回答的問題。"""
@@ -128,6 +147,10 @@ class ApprovalBroker:
         entry = self._pending.get(req_id)
         if not entry:
             return None, False
+        if (when := (self._cards.get(req_id, {}).get("edit") or {}).get("when")) is not None:
+            from .restart import parse_when
+
+            return (None, True) if parse_when(text) is None else (self.resolve(req_id, str(when), text), True)
         index = match_spoken(text, entry[1])
         if index is None:
             return None, True
@@ -146,7 +169,9 @@ class ApprovalBroker:
         if fut.done():
             return None
         edit = self._cards.get(req_id, {}).get("edit")
-        if edit and draft is not None and answer == YES and draft.strip() and draft.strip() != edit["text"].strip():
+        if edit and int(index) == edit.get("when"):
+            edit["new"] = (draft or "").strip()
+        elif edit and draft is not None and answer == YES and draft.strip() and draft.strip() != edit["text"].strip():
             edit["new"] = draft.strip()
         fut.set_result(answer)
         return answer

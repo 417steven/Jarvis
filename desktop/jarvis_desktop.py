@@ -554,6 +554,266 @@ class Api:
         u.mouse_event(0x0100, 0, 0, x, 0)
         return "ok"
 
+    def mcp_orb(self, on: bool, theme: str = "") -> None:
+        """介面通知：有開「光球」的 MCP 接上了（on）或斷了。"""
+        self._app.orb_show(theme) if on else self._app.orb_hide()
+
+    def orb_state(self, state: str) -> None:
+        o = self._app.orb
+        if isinstance(o, WinOrb):
+            o.state = str(state)[:10]
+        elif o:
+            try:
+                o.evaluate_js(f"window.setState && setState({json.dumps(str(state)[:10])})")
+            except Exception:  # noqa: BLE001
+                pass
+
+
+ORB = 96  # 右下角光球的大小（邏輯像素）
+ORB_HTML = r"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;user-select:none;cursor:pointer}
+canvas{position:absolute;inset:0;margin:auto}</style></head><body><canvas id="c"></canvas><script>
+// JARVIS 光球：按住說話（跟 Alt+J 一樣），拖曳移動位置，點兩下或右鍵叫出 JARVIS 主視窗
+const C=document.getElementById("c"),X=C.getContext("2d");let W=0,st="idle",th="__THEME__",amp=0;
+function fit(){const d=devicePixelRatio||1;W=Math.min(innerWidth,innerHeight);C.style.width=C.style.height=W+"px";C.width=W*d;C.height=W*d;X.setTransform(d,0,0,d,0,0)}fit();addEventListener("resize",fit);
+window.setState=(s)=>{st=s};window.setTheme=(t)=>{th=t};
+const col=()=>st==="think"?[255,225,74]:th==="rbk"?[178,128,255]:[255,150,40];
+function draw(t){t/=1000;const r=W/2,[R,G,B]=col();X.clearRect(0,0,W,W);
+ const hold=st==="hold",want=hold?1:st==="speak"?.55+.35*Math.abs(Math.sin(t*9)):st==="listen"?.45:st==="think"?.4:.18+.08*Math.sin(t*1.6);amp+=(want-amp)*.15;
+ const core=r*(.3+.07*amp),g=X.createRadialGradient(r,r,0,r,r,r*.98);
+ g.addColorStop(0,"rgba(255,250,235,.95)");g.addColorStop(.18+.05*amp,`rgba(${R},${G},${B},.95)`);g.addColorStop(.42,`rgba(${R},${G},${B},${.28+.3*amp})`);g.addColorStop(1,`rgba(${R},${G},${B},0)`);
+ X.fillStyle=g;X.beginPath();X.arc(r,r,r*.98,0,7);X.fill();
+ X.strokeStyle=`rgba(${R},${G},${B},${.55+.4*amp})`;X.lineWidth=1.6;X.beginPath();X.arc(r,r,core+r*.2,0,7);X.stroke();
+ if(st==="think"){X.lineWidth=2.4;X.strokeStyle=`rgba(${R},${G},${B},.95)`;X.beginPath();X.arc(r,r,core+r*.28,t*4,t*4+1.6);X.stroke()}
+ if(hold){X.lineWidth=2;X.strokeStyle=`rgba(255,255,255,${.5+.4*Math.sin(t*10)})`;X.beginPath();X.arc(r,r,r*.86,0,7);X.stroke()}
+ requestAnimationFrame(draw)}requestAnimationFrame(draw);
+let down=null,drag=false;const api=()=>window.pywebview&&window.pywebview.api;
+C.addEventListener("pointerdown",e=>{if(e.button!==0)return;C.setPointerCapture(e.pointerId);down=[e.screenX,e.screenY];drag=false;api()&&api().hold("down")});
+C.addEventListener("pointermove",e=>{if(!down)return;const dx=e.screenX-down[0],dy=e.screenY-down[1];
+ if(!drag&&dx*dx+dy*dy>64){drag=true;api()&&api().hold("cancel")}if(drag&&api())api().drag(dx,dy)});
+C.addEventListener("pointerup",e=>{if(!down)return;down=null;if(api())drag?api().drag_end():api().hold("up")});
+C.addEventListener("dblclick",()=>api()&&api().show_main());
+C.addEventListener("contextmenu",e=>{e.preventDefault();api()&&api().show_main()});
+</script></body></html>"""
+
+
+class WinOrb:
+    """Windows 的光球：原生的分層視窗，每個像素有自己的透明度（WebView2 在 Windows 上做不出真的透明，也剪不成圓形）。
+    按住＝按住說話（跟 Alt+J 一樣），拖曳＝移動，點兩下或右鍵＝叫出 JARVIS 主視窗。畫面用 System.Drawing 畫，每秒約 30 張。"""
+
+    def __init__(self, app: "App", pos: list, theme: str) -> None:
+        self.app, self.theme, self.state, self.amp = app, theme, "idle", 0.0
+        self.form = self.timer = None
+        self._down = self._drag = None
+        try:
+            sc = webview.screens[0]
+            self.k = float(getattr(sc, "scale", 1) or 1)
+        except Exception:  # noqa: BLE001
+            self.k = 1.0
+        self.S = int(ORB * self.k)
+        self.x, self.y = int(pos[0] * self.k), int(pos[1] * self.k)
+        self._ui(self._make)
+
+    def _ui(self, fn) -> None:
+        from System import Action
+
+        self.app.window.native.Invoke(Action(fn))
+
+    def _make(self) -> None:
+        import ctypes
+
+        import System.Windows.Forms as F
+        from System.Drawing import Point, Size
+
+        f = F.Form()
+        f.FormBorderStyle = getattr(F.FormBorderStyle, "None")
+        f.ShowInTaskbar, f.TopMost, f.StartPosition = False, True, F.FormStartPosition.Manual
+        f.Location, f.Size = Point(self.x, self.y), Size(self.S, self.S)
+        f.MouseDown += self._mdown
+        f.MouseMove += self._mmove
+        f.MouseUp += self._mup
+        f.MouseDoubleClick += lambda s, e: self._main()
+        u = ctypes.windll.user32
+        h = f.Handle.ToInt64()
+        u.SetWindowLongW(h, -20, u.GetWindowLongW(h, -20) | 0x80000 | 0x80 | 0x08000000 | 0x8)  # LAYERED、TOOLWINDOW、NOACTIVATE、TOPMOST
+        self.main = self.app.window.native.Handle.ToInt64()  # JARVIS 主視窗在最前面時光球先藏起來（主畫面已經看得到 JARVIS）
+        self.form = f
+        self._paint()
+        u.ShowWindow(h, 4)  # 顯示但不搶焦點
+        u.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # 放到最上層
+        self.timer = F.Timer()
+        self.timer.Interval = 33
+        self.timer.Tick += lambda s, e: self._paint()
+        self.timer.Start()
+
+    # --- 滑鼠 ---
+    def _bg(self, fn, *a) -> None:  # 叫主視窗做事要在別的執行緒：UI 執行緒等 evaluate_js 會卡住
+        threading.Thread(target=fn, args=a, daemon=True).start()
+
+    def _mdown(self, s, e) -> None:
+        import System.Windows.Forms as F
+
+        if e.Button == F.MouseButtons.Right:
+            self._main()
+            return
+        p = F.Cursor.Position
+        self._down, self._drag = (p.X, p.Y, self.x, self.y), False
+        if self.app.ui_ready:
+            self._bg(self.app._hotkey, "jarvis", "down")
+
+    def _mmove(self, s, e) -> None:
+        import System.Windows.Forms as F
+
+        if not self._down:
+            return
+        p = F.Cursor.Position
+        dx, dy = p.X - self._down[0], p.Y - self._down[1]
+        if not self._drag and dx * dx + dy * dy > 64 * self.k * self.k:
+            self._drag = True
+            if self.app.ui_ready:
+                self._bg(self.app._hotkey, "jarvis", "cancel")
+        if self._drag:
+            self.x, self.y = self._down[2] + dx, self._down[3] + dy
+
+    def _mup(self, s, e) -> None:
+        if not self._down:
+            return
+        self._down = None
+        if self._drag:
+            self.app.cfg["orb_pos"] = [int(self.x / self.k), int(self.y / self.k)]
+            save_config(self.app.cfg)
+        elif self.app.ui_ready:
+            self._bg(self.app._hotkey, "jarvis", "up")
+
+    def _main(self) -> None:
+        def go() -> None:
+            w = self.app.window
+            try:
+                w.restore()
+                w.show()
+                w.on_top = True  # 拉到最前面再放開
+                w.on_top = False
+            except Exception:  # noqa: BLE001
+                log.exception("show main failed")
+
+        self._bg(go)
+
+    # --- 畫 ---
+    def _paint(self) -> None:
+        import ctypes
+        import math
+        from ctypes import wintypes as w
+
+        from System import Array, Single
+        from System.Drawing import Bitmap, Color, Graphics, Pen
+        from System.Drawing.Drawing2D import ColorBlend, GraphicsPath, PathGradientBrush, SmoothingMode
+        from System.Drawing.Imaging import PixelFormat
+
+        if not self.form:
+            return
+        t, S, st = time.time(), self.S, self.state
+        R, G, B = (255, 225, 74) if st == "think" else (178, 128, 255) if self.theme == "rbk" else (255, 150, 40)
+        want = (1 if st == "hold" else .55 + .35 * abs(math.sin(t * 9)) if st == "speak" else .45 if st == "listen"
+                else .4 if st == "think" else .18 + .08 * math.sin(t * 1.6))
+        self.amp += (want - self.amp) * .15
+        a, r = self.amp, S / 2
+        bmp = Bitmap(S, S, PixelFormat.Format32bppArgb)
+        g = Graphics.FromImage(bmp)
+        g.SmoothingMode = SmoothingMode.AntiAlias
+        g.Clear(Color.Transparent)
+        p = GraphicsPath()
+        p.AddEllipse(0, 0, S, S)
+        br = PathGradientBrush(p)
+        cb = ColorBlend(4)  # 位置：0 是外圈、1 是中心
+        cb.Colors = Array[Color]([Color.FromArgb(0, R, G, B), Color.FromArgb(int(255 * (.28 + .3 * a)), R, G, B),
+                                  Color.FromArgb(242, R, G, B), Color.FromArgb(242, 255, 250, 235)])
+        cb.Positions = Array[Single]([0.0, .58, .82 - .05 * a, 1.0])
+        br.InterpolationColors = cb
+        g.FillEllipse(br, 0, 0, S, S)
+        core = r * (.3 + .07 * a)
+        rr = core + r * .2
+        g.DrawEllipse(Pen(Color.FromArgb(int(255 * min(1, .55 + .4 * a)), R, G, B), 1.6 * self.k), r - rr, r - rr, 2 * rr, 2 * rr)
+        if st == "think":
+            rr = core + r * .28
+            g.DrawArc(Pen(Color.FromArgb(242, R, G, B), 2.4 * self.k), r - rr, r - rr, 2 * rr, 2 * rr, (t * 229) % 360, 92)
+        if st == "hold":
+            rr = r * .86
+            g.DrawEllipse(Pen(Color.FromArgb(int(255 * (.5 + .4 * math.sin(t * 10))), 255, 255, 255), 2 * self.k), r - rr, r - rr, 2 * rr, 2 * rr)
+        g.Dispose()
+        u, gd = ctypes.windll.user32, ctypes.windll.gdi32
+        u.GetForegroundWindow.restype = ctypes.c_void_p
+        show = self._down is not None or (u.GetForegroundWindow() or 0) != self.main
+        gd.CreateCompatibleDC.restype = gd.SelectObject.restype = u.GetDC.restype = ctypes.c_void_p
+        gd.CreateCompatibleDC.argtypes = [ctypes.c_void_p]
+        gd.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        gd.DeleteObject.argtypes = gd.DeleteDC.argtypes = [ctypes.c_void_p]
+        u.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+        class BF(ctypes.Structure):
+            _fields_ = [("op", ctypes.c_ubyte), ("flags", ctypes.c_ubyte), ("alpha", ctypes.c_ubyte), ("fmt", ctypes.c_ubyte)]
+
+        u.UpdateLayeredWindow.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(w.POINT), ctypes.POINTER(w.SIZE),
+                                          ctypes.c_void_p, ctypes.POINTER(w.POINT), w.DWORD, ctypes.POINTER(BF), w.DWORD]
+        hb = bmp.GetHbitmap(Color.FromArgb(0)).ToInt64()
+        sdc = u.GetDC(None)
+        mdc = gd.CreateCompatibleDC(sdc)
+        old = gd.SelectObject(mdc, hb)
+        u.UpdateLayeredWindow(self.form.Handle.ToInt64(), sdc, ctypes.byref(w.POINT(self.x, self.y)), ctypes.byref(w.SIZE(S, S)),
+                              mdc, ctypes.byref(w.POINT(0, 0)), 0, ctypes.byref(BF(0, 0, 255 if show else 0, 1)), 2)
+        gd.SelectObject(mdc, old)
+        gd.DeleteObject(hb)
+        gd.DeleteDC(mdc)
+        u.ReleaseDC(None, sdc)
+        bmp.Dispose()
+
+    def close(self) -> None:
+        def go() -> None:
+            if self.timer:
+                self.timer.Stop()
+            if self.form:
+                self.form.Close()
+            self.form = None
+
+        try:
+            self._ui(go)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+class OrbApi:
+    """光球視窗的 JavaScript 呼叫：按住說話、拖曳、叫出主視窗。"""
+
+    def __init__(self, app: "App") -> None:
+        self._app, self._o0 = app, None
+
+    def hold(self, act: str) -> None:
+        if self._app.ui_ready and act in ("down", "up", "cancel"):
+            self._app._hotkey("jarvis", act)
+
+    def drag(self, dx: float, dy: float) -> None:
+        o = self._app.orb
+        if not o:
+            return
+        if self._o0 is None:
+            self._o0 = (o.x, o.y)
+        o.move(int(self._o0[0] + dx), int(self._o0[1] + dy))
+
+    def drag_end(self) -> None:
+        o, self._o0 = self._app.orb, None
+        if o:
+            self._app.cfg["orb_pos"] = [o.x, o.y]
+            save_config(self._app.cfg)
+
+    def show_main(self) -> None:
+        w = self._app.window
+        try:
+            w.restore()
+            w.show()
+            w.on_top = True  # 拉到最前面再放開
+            w.on_top = False
+        except Exception:  # noqa: BLE001
+            log.exception("show main failed")
+
 
 class Hotkeys:
     """全域按住說話（Windows）：在任何視窗按住 Alt+J（Jarvis）／Alt+K（Rebekah）講話，放開送出，按 Esc 取消。
@@ -685,6 +945,7 @@ class App:
         self.ui_url = ""
         self.full = False  # 現在是不是全螢幕
         self.ui_ready = False  # 介面載入好了：全域快捷鍵才作用
+        self.orb: webview.Window | None = None  # MCP 開著時螢幕右下角的光球
 
     # --- 經由 Api 給網頁呼叫 ---
     def connect(self, cfg: dict) -> None:
@@ -802,6 +1063,51 @@ class App:
         except Exception:  # noqa: BLE001
             log.exception("loaded handler failed")
 
+    def orb_show(self, theme: str = "") -> None:
+        if isinstance(self.orb, WinOrb):
+            self.orb.theme = "rbk" if theme == "rbk" else ""
+            return
+        if self.orb:
+            try:
+                self.orb.evaluate_js(f"setTheme({json.dumps(theme)})")
+                self.orb.show()
+                return
+            except Exception:  # noqa: BLE001
+                self.orb = None
+        pos = self.cfg.get("orb_pos")
+        if not (isinstance(pos, list) and len(pos) == 2):
+            try:
+                sc = webview.screens[0]
+                pos = [sc.x + sc.width - ORB - 18, sc.y + sc.height - ORB - 62]  # 右下角，讓開工作列
+            except Exception:  # noqa: BLE001
+                pos = [None, None]
+        if sys.platform == "win32" and pos[0] is not None:
+            try:
+                self.orb = WinOrb(self, pos, "rbk" if theme == "rbk" else "")
+                log.info("orb shown (native)")
+                return
+            except Exception:  # noqa: BLE001
+                log.exception("native orb failed, using web orb")
+                self.orb = None
+        self.orb = webview.create_window(
+            "JARVIS orb", html=ORB_HTML.replace("__THEME__", "rbk" if theme == "rbk" else ""), js_api=OrbApi(self),
+            width=ORB, height=ORB, x=pos[0], y=pos[1], min_size=(ORB, ORB), resizable=False, frameless=True, easy_drag=False,
+            shadow=False, focus=False, on_top=True, transparent=True, background_color="#000000")
+        log.info("orb shown")
+
+    def orb_hide(self) -> None:
+        if isinstance(self.orb, WinOrb):
+            self.orb.close()
+            self.orb = None
+            log.info("orb hidden")
+        if self.orb:
+            try:
+                self.orb.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self.orb = None
+            log.info("orb hidden")
+
     def _hotkey(self, who: str, act: str) -> None:
         self.window.evaluate_js(f"window.pttGlobal && void window.pttGlobal({json.dumps(who)}, {json.dumps(act)})")
 
@@ -816,6 +1122,7 @@ class App:
         )
         self.window.events.loaded += self._on_loaded
         self.window.events.closed += self._close_tunnel
+        self.window.events.closed += self.orb_hide
         atexit.register(self._close_tunnel)
         opts: dict = {}
         ico = icon_path()

@@ -26,7 +26,9 @@ JARVIS 啟動時 log 會印出 `介面也開在 http://100.96.x.x:8787/ui`，這
 | JARVIS 網址 | `http://100.x.x.x:8787`（server2）。JARVIS 可能在好幾台跑就用逗號全部填上 |
 | UI token | `.env` 的 `UI_TOKEN` |
 
-設定存在 `%APPDATA%\JarvisDesktop\config.json`，下次打開會自動連線。右上角的板手可以改設定（改完按 CONNECT，不改按 close 或 Esc 回到 JARVIS）。
+設定存在 `%APPDATA%\JarvisDesktop\config.json`，下次打開會自動連線。右下角齒輪旁的板手可以改設定（改完按 CONNECT，不改按 close 或 Esc 回到 JARVIS）。
+
+在 JARVIS 的 MCP 面板幫某個外部工具打開「光球」後，它接上時螢幕右下角會多一顆 JARVIS 光球，按住就能說話（等於 Alt+J）。
 
 <img src="../docs/screenshots/desktop-connect.jpg" alt="連線設定頁" width="420">
 

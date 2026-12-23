@@ -74,7 +74,7 @@ def _local() -> list[dict]:
     out.append(_item("Telegram", "ok" if settings.telegram_enabled else "skip", "" if settings.telegram_enabled else "沒設定"))
     out.append(_item("Discord", "ok" if discord.configured() else "skip", "" if discord.configured() else "沒設定"))
     out.append(_item("Spotify", "ok" if spotify.configured() else "skip", "" if spotify.configured() else "沒設定"))
-    if settings.tunnel == "cloudflared":
+    if settings.tunnel == "cloudflared" and settings.retell_api_key:
         out.append(_item("Retell tunnel", "ok" if tunnel.current_url else "fail", tunnel.current_url.split("//")[-1][:60] or "通道沒有網址"))
     try:
         free = shutil.disk_usage(settings.data_dir).free / 1e9

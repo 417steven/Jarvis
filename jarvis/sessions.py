@@ -301,6 +301,10 @@ async def process_info(host: str, pid: int) -> str:
 async def tail_file(host: str, path: str, lines: int = 80) -> str:
     if ".." in path.split("/") or not any(path.startswith(p) for p in settings.log_dirs):
         raise SessionError(f"只能讀 LOG_DIRS 底下的檔案：{', '.join(settings.log_dirs)}")
+    from .files import _SENSITIVE  # 這裡才 import：files 會 import sessions
+
+    if _SENSITIVE.search(path):
+        raise SessionError(f"{path} 看起來是金鑰、密碼或設定檔，不能讀")
     lines = max(10, min(int(lines), 400))
     code, out, err = await run(host, f"tail -n {lines} -- {shlex.quote(path)}")
     if code:

@@ -5,16 +5,16 @@
   let O = null, busy = false, autoDir = "", done = () => {};
   document.head.insertAdjacentHTML("beforeend", `<style>
   .spAdd { display: inline-grid; place-items: center; width: 22px; height: 20px; padding: 0; margin-left: 8px; background: none; border: 1px solid rgba(var(--ac), .45); border-radius: 4px; color: var(--cyan); cursor: pointer; }
-  .spAdd[hidden] { display: none; } #shead .spAdd { width: 40px; height: 40px; border-radius: 10px; margin: 0 8px 0 auto; } #shead .spAdd svg { width: 18px; height: 18px; }
+  .spAdd[hidden] { display: none; } #shead .spAdd { width: 40px; height: 40px; border-radius: 12px; margin: 0 8px 0 auto; } #shead .spAdd svg { width: 18px; height: 18px; }
   .spAdd:hover { background: rgba(var(--ac), .16); } .spAdd svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   #nsp { position: fixed; inset: 0; margin: auto; width: min(560px, 95vw); height: fit-content; max-height: 92vh; display: flex; flex-direction: column; z-index: 1000; color: var(--text); pointer-events: auto; box-sizing: border-box;
     background: rgba(6, 14, 22, .98); border: 1px solid rgba(var(--ac), .45); border-radius: 12px; box-shadow: 0 0 40px rgba(var(--ac), .22); }
   #nsp[hidden], #nsp [hidden] { display: none !important; } #nsp * { box-sizing: border-box; }
-  #nsp .whd { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 10px 18px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi, sans-serif); letter-spacing: .18em; color: var(--cyan); }
-  #nsp button { cursor: pointer; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 6px; padding: 6px 12px; font: 13px var(--sans, sans-serif); } #nsp button:hover { background: rgba(var(--ac), .14); } #nsp button:disabled { opacity: .5; cursor: default; }
-  #nsp .whd { flex: none; } #nsp form { flex: 1; min-height: 0; overflow: auto; align-content: start; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 16px 18px 18px; }
-  #nsp label { display: grid; gap: 5px; min-width: 0; font: 12.5px/1.4 var(--sans, sans-serif); color: var(--text); align-content: start; } #nsp .w { grid-column: 1 / 3; } #nsp label i { font-style: normal; color: var(--muted, #8a97a5); }
-  #nsp select, #nsp input, #nsp textarea { width: 100%; min-width: 0; background-color: #0a1621; border: 1px solid rgba(var(--ac), .3); color: var(--text); border-radius: 6px; padding: 8px 10px; font: 14px/1.4 var(--sans, sans-serif); } #nsp option { background: #0a1621; color: #e8eef4; }
+  #nsp .whd { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px 10px 20px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi, sans-serif); letter-spacing: .18em; color: var(--cyan); }
+  #nsp button { cursor: pointer; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 8px; padding: 6px 12px; font: 13px var(--sans, sans-serif); } #nsp button:hover { background: rgba(var(--ac), .14); } #nsp button:disabled { opacity: .5; cursor: default; }
+  #nsp .whd { flex: none; } #nsp form { flex: 1; min-height: 0; overflow: auto; align-content: start; display: grid; grid-template-columns: 1fr 1fr; gap: 16px 16px; padding: 16px 20px 20px; }
+  #nsp label { display: grid; gap: 4px; min-width: 0; font: 12px/1.4 var(--sans, sans-serif); color: var(--text); align-content: start; } #nsp .w { grid-column: 1 / 3; } #nsp label i { font-style: normal; color: var(--muted, #8a97a5); }
+  #nsp select, #nsp input, #nsp textarea { width: 100%; min-width: 0; background-color: #0a1621; border: 1px solid rgba(var(--ac), .3); color: var(--text); border-radius: 8px; padding: 8px 10px; font: 14px/1.4 var(--sans, sans-serif); } @supports not (appearance: base-select) { #nsp option { background: #0a1621; color: #e8eef4; } }
   #nsp select:focus, #nsp input:focus, #nsp textarea:focus { outline: 2px solid rgba(var(--ac), .7); outline-offset: 0; } #nsp textarea { resize: vertical; min-height: 84px; }
   #nsp .nmr { display: flex; gap: 8px; } #nsp .nmr button { white-space: nowrap; }
   #nsp .er { color: #ff8f8f; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; } #nsp .ft { display: flex; justify-content: flex-end; gap: 10px; } #nsp .go { background: rgba(var(--ac), .24) !important; color: #ffe2b8 !important; font-weight: 600 !important; }
@@ -69,16 +69,16 @@
     const b = Object.fromEntries(["host", "model", "effort", "name", "task", "cwd"].map((k) => [k, f(k).value.trim()]));
     if (f("project").value === "+") b.new_project = f("new_project").value.trim(); else b.project = f("project").value;
     busy = true; const g = $q(".go"); g.disabled = true; g.textContent = "開啟中…"; err("");
-    try { await post(b); F.reset(); close(); done(); [2500, 6000].forEach((t) => setTimeout(done, t)); } catch (x) { err(x.message); }
+    try { await post(b); F.reset(); const re = () => { if (done) done(); if (window.PRJ && PRJ.load) PRJ.load(); }; close(); re(); [2500, 6000].forEach((t) => setTimeout(re, t)); } catch (x) { err(x.message); }
     busy = false; g.disabled = false; g.textContent = "開始";
   });
   D.addEventListener("click", (e) => { const a = e.target.closest("[data-a]"); if (!a) return; if (a.dataset.a === "close") close(); else { f("name").value = ""; name(); } });
-  async function open() {
+  async function open(o) {   // o.project：先選好這個專案（從專案視窗按「新增」）
     D.hidden = false; err("");
     try {
       const r = await fetch(API); if (!r.ok) throw new Error(r.status); O = await r.json();
       const p = f("project").value, h = f("host").value;  // 上次填到一半關掉的還在
-      f("project").innerHTML = opt("", "不指定") + O.projects.map((x) => opt(x.id, x.name)).join("") + opt("+", "新專案…"); f("project").value = p;
+      f("project").innerHTML = opt("", "不指定") + O.projects.map((x) => opt(x.id, x.name)).join("") + opt("+", "新專案…"); f("project").value = o && typeof o.project === "string" ? o.project : p;
       f("host").innerHTML = '<option value="" disabled selected hidden>選一台</option>' + O.hosts.map((x) => opt(x.id, x.id === "local" ? "local（這台）" : x.id)).join(""); if (h) f("host").value = h;
       fill(); f("project").focus({ preventScroll: true });
     } catch (x) { err("讀不到選項：" + x.message); }

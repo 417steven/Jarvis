@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="m/icon.png">
 <link rel="manifest" href="m/manifest.webmanifest">
 <title>JARVIS</title>
+<script>try { if (localStorage.getItem("jarvis_mercury") === "on") document.documentElement.classList.add("mercury"); } catch (e) {}</script>
 <style>
   @font-face { font-family: "Orbitron"; src: url("ui/vendor/orbitron.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
   :root {
@@ -88,6 +89,7 @@
   #cards { flex: none; max-height: 46dvh; overflow-y: auto; padding: 0 var(--pad); display: flex; flex-direction: column; gap: 10px; } #cards:not(:empty) { padding-bottom: 10px; }
   .card { border: 1px solid rgba(206, 46, 58, .75); background: linear-gradient(160deg, #4a0a10, #280509); border-radius: 20px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, .4); }
   .card textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 10px; min-height: 96px; max-height: 34dvh; resize: vertical; background: rgba(0,0,0,.3); color: inherit; border: 1px solid rgba(206, 46, 58, .6); border-radius: 12px; padding: 10px 12px; font: 16px/1.5 inherit; font-family: inherit; } .card .tail { opacity: .7; font-size: 13px; margin-top: 8px; }
+  .card input.when { display: block; width: 100%; box-sizing: border-box; margin-top: 10px; background: rgba(0,0,0,.3); color: inherit; border: 1px solid rgba(206, 46, 58, .6); border-radius: 10px; padding: 10px 12px; }
   .card .q { white-space: pre-wrap; word-break: break-word; max-height: 24dvh; overflow-y: auto; }
   .card .ops { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   .card button { flex: 1 1 40%; min-height: 48px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(255, 204, 102, .4); color: #ffe2a0; font-weight: 600; }
@@ -138,6 +140,29 @@
   @media (max-height: 700px) { #cap { padding-bottom: 12px; } #msub { margin-top: 0; -webkit-line-clamp: 1; height: 38px; padding-bottom: 0; } .tile { min-height: 62px; padding: 11px 13px; } #next { min-height: 54px; padding: 7px 16px; } }
   @media (min-width: 620px) { #home, #chat, footer { width: 100%; max-width: 600px; align-self: center; } footer { max-width: 580px; } #sheet { max-width: 600px; margin: 0 auto; } }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+  /* mercury 模式，第三版「Console」（主人 2026-12-23 選的 v3，跟電腦版同一套）：石墨灰一條色階、細邊線、圓角、Geist 字、一般大小寫。
+     設定裡的開關，或打 /mercury。中間的球換成細線織的球 */
+  @font-face { font-family: "Geist"; src: url("ui/vendor/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Geist Mono"; src: url("ui/vendor/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  html.mercury { --ac: 237, 237, 237; --ac2: #f2f2f2; --hot: #ffffff; --onac: #0a0a0a; --glow: 10, 10, 10; --bg: #0a0a0a; --text: #ededed; --soft: #a1a1a6; --muted: #85858b; --line: rgba(255, 255, 255, .1);
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; --sans: "Geist", -apple-system, system-ui, "PingFang TC", "Noto Sans TC", sans-serif; --scifi: var(--sans); }
+  html.mercury.rbk { --ac: 232, 228, 246; --ac2: #ece8f6; --hot: #fcfaff; --onac: #0c0a14; }
+  html.mercury body.think { --hud: #ffffff; }
+  html.mercury #back0 { display: none; }
+  html.mercury body *, html.mercury body *::before, html.mercury body *::after { text-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  html.mercury #orb0 { filter: grayscale(1) blur(5px); }
+  html.mercury .glass { background: #121212; border: 1px solid var(--line); box-shadow: none; }
+  html.mercury #who i { background: #ededed; box-shadow: none; }
+  html.mercury #sheet, html.mercury :is(#scp,.scp), html.mercury #nsp { background: #141414 !important; border-color: rgba(255, 255, 255, .1) !important; box-shadow: none !important; }
+  html.mercury :is(#sheet, :is(#scp,.scp), #nsp, #chat, #home, header, footer) { filter: saturate(.4); }
+  html.mercury :is(#scp,.scp) canvas { filter: grayscale(1) brightness(1.25); }
+  html.mercury .b { background: #121212; border-color: var(--line); } html.mercury .b.user { background: #1e1e1e; border-color: rgba(255, 255, 255, .14); } html.mercury .b.assistant.rbk { background: #15141a; border-color: rgba(232, 228, 246, .22); }
+  html.mercury .sw::before { background: #1a1a1a; border: 1px solid rgba(255, 255, 255, .14); } html.mercury .sw[aria-checked="true"]::before { background: #ededed; }
+  html.mercury .sw::after { background: #8a8a8f; } html.mercury .sw[aria-checked="true"]::after { background: #0a0a0a; }
+  html.mercury :is(#mname, #mstat) { letter-spacing: 0; margin-right: 0; text-transform: lowercase; } html.mercury :is(#mname, #mstat)::first-letter { text-transform: uppercase; }
+  html.mercury #mstat { font: 500 13px/1.2 var(--sans); margin-top: 6px; }
+  html.mercury :is(.lab, #who button) { letter-spacing: 0; font-weight: 500; }
 </style>
 </head>
 <body>
@@ -184,14 +209,16 @@
     <div class="row"><span>Jarvis 模型<small>Claude，AUTO 會自己挑</small></span><select id="model" aria-label="Jarvis 的模型"></select></div>
     <div class="row"><span>Rebekah 模型<small>Gemini</small></span><select id="gemSel" aria-label="Rebekah 的模型"></select></div>
     <div class="row"><span>粒子動畫<small>想省電可以關掉</small></span><button id="ptSw" class="sw" role="switch" aria-label="粒子動畫"></button></div>
+    <div class="row"><span>Mercury 模式<small>黑白灰的儀表板樣式，也可以打 /mercury</small></span><button id="mcSw" class="sw" role="switch" aria-label="Mercury 模式"></button></div>
   </div>
 </section>
-<script src="ui/vendor/sesslist.js?v=4"></script>
-<script src="ui/vendor/newsess.js?v=3"></script>
-<script src="ui/vendor/sesschat.js?v=11"></script>
+<script src="ui/vendor/sesslist.js?v=6"></script>
+<script src="ui/vendor/newsess.js?v=5"></script>
+<script src="ui/vendor/sesschat.js?v=16"></script>
 <script src="ui/vendor/song.js?v=1"></script>
 <script>window.ENTITY_CFG = { n: 34000, geom: () => window.orbGeom() };</script>
-<script src="ui/vendor/entity.js?v=15"></script>
+<script src="ui/vendor/entity.js?v=25"></script>
+<script src="ui/vendor/web.js?v=10"></script>
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
@@ -272,7 +299,10 @@ function renderCards() {
     const c = document.createElement("div"); c.className = "card"; c.dataset.id = id;
     const q = document.createElement("div"); q.className = "q"; q.textContent = a.edit ? a.edit.head : a.question; c.append(q);
     let ta = null;
-    if (a.edit) {   // 要送給 session 的話：可以先改再送
+    if (a.edit && a.edit.when != null) {   // 什麼時候重啟：自己填時間
+      ta = document.createElement("input"); ta.type = "text"; ta.className = "when"; ta.maxLength = 40; ta.placeholder = "多久後？例：10 分鐘、23:00"; ta.setAttribute("aria-label", "多久後重啟"); c.append(ta);
+      const t = document.createElement("div"); t.className = "tail"; t.textContent = a.edit.tail; c.append(t);
+    } else if (a.edit) {   // 要送給 session 的話：可以先改再送
       ta = document.createElement("textarea"); ta.value = a.edit.text; ta.maxLength = 6000; ta.setAttribute("aria-label", "要送出的內容"); c.append(ta);
       let seen = 0; const alive = () => { if (Date.now() - seen > 40000) { seen = Date.now(); post("api/approve", { req_id: id, keep: true }).catch(() => {}); } };
       ta.addEventListener("focus", alive); ta.addEventListener("input", () => { alive(); const b = c.querySelector(".ops button"); if (b) b.disabled = !ta.value.trim(); });
@@ -280,10 +310,12 @@ function renderCards() {
     }
     const ops = document.createElement("div"); ops.className = "ops";
     (a.options || []).forEach((label, index) => {
+      if (a.edit && a.edit.hide && a.edit.hide.includes(index)) return;
       const b = document.createElement("button"); b.textContent = label;
       b.addEventListener("click", async () => {
         ops.querySelectorAll("button").forEach((x) => (x.disabled = true));
         const r = await post("api/approve", { req_id: id, index, ...(ta ? { text: ta.value } : {}) });
+        if (r.status === 400) { ops.querySelectorAll("button").forEach((x) => (x.disabled = false)); add("ev error", "沒有送出：" + ((await r.json().catch(() => ({}))).detail || "內容有問題")); return; }
         if (!r.ok) { pending.delete(id); renderCards(); add("ev error", "這個確認已逾時或已回答"); }
       });
       ops.append(b);
@@ -318,6 +350,10 @@ function handle(ev) {
     case "status": setStatus(ev.status, ev.detail); return;
     case "model": brainLast = ev.model; if (ev.mode) brainMode = ev.mode; renderModel(); return;
     case "approval": pending.set(ev.req_id, ev); renderCards(); if (navigator.vibrate) navigator.vibrate(60); return;
+    case "approval_update": {   // 又有新改動：只換文字
+      const a = pending.get(ev.req_id), c = [...$("cards").children].find((x) => x.dataset.id === ev.req_id); if (!a || !c) break;
+      a.edit = ev.edit; c.querySelector(".q").textContent = ev.edit.head; c.querySelector(".tail").textContent = ev.edit.tail; break;
+    }
     case "approval_done": pending.delete(ev.req_id); renderCards(); break;
     case "tool": if (ev.name === "ask_gem" && ev.direct) whoSet("rebekah"); break;
     case "message": if (ev.role === "assistant") {
@@ -410,6 +446,7 @@ async function send(text, voice = false) {
   text = (text || "").trim();
   const files = voice ? [] : atts;  // 語音那一句不帶附件
   if ((!text && !files.length) || sending) return false;
+  if (/^[/／]mercury$/i.test(text) && !files.length && window.setMerc) { const on = setMerc(!document.documentElement.classList.contains("mercury")); add("ev", "mercury 模式：" + (on ? "開" : "關")); return true; }
   unlockAudio(); stopSpeaking();
   voiceTurn = voice; sending = true;
   if (persona === "rebekah" && !files.length && !text.startsWith("/")) text = MARK + text;
@@ -658,6 +695,17 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
     $("orb0").hidden = ok; $("ptSw").setAttribute("aria-checked", want);   // 不支援 WebGL2 或關掉：用靜態的光球
   }
   $("ptSw").onclick = () => { want = !want; localStorage.setItem("jarvis_m_orb", want ? "on" : "off"); orbOn(); };
+  // mercury 模式：整頁換成黑白灰，中間的粒子球換成細線織的球（神經網）
+  window.setMerc = (on) => {
+    on = !!on; document.documentElement.classList.toggle("mercury", on);
+    try { localStorage.setItem("jarvis_mercury", on ? "on" : "off"); } catch {}
+    if (window.ENTITY) { ENTITY.merc = on; ENTITY.mode = on && ENTITY._web ? "web" : ""; }
+    $("mcSw").setAttribute("aria-checked", on);
+    const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = on ? "#0a0a0a" : "#05060b";
+    return on;
+  };
+  $("mcSw").onclick = () => setMerc(!document.documentElement.classList.contains("mercury"));
+  setMerc(document.documentElement.classList.contains("mercury"));
   measure(); orbOn();
 
   // ---------- 狀態文字 ----------
@@ -745,7 +793,7 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
   async function loadTodos() { try { const r = await fetch("api/todos"); if (r.ok) { todos = (await r.json()).items || []; renderTodos(); } } catch {} }
   $("mtodoAdd").addEventListener("keydown", (e) => { if (e.key !== "Enter" || e.isComposing) return; const v = e.target.value.trim(); if (!v) return; e.target.value = ""; act({ action: "add", text: v }); });
   // ---------- Claude session（含各主機的背景 session）；手機在背景時不抓 ----------
-  const SS = { working: ["WORKING", "#4fd8ff"], waiting: ["APPROVE", "#ffdf4d"], asking: ["REPLY", "#ff9f43"], blocked: ["BLOCKED", "#ff7ac6"], shelved: ["SHELVED", "#9a86c9"],
+  const SS = { working: ["WORKING", "#4fd8ff"], waiting: ["APPROVE", "#ffdf4d"], asking: ["REPLY", "#ff9f43"], blocked: ["REPLY", "#ff9f43"], shelved: ["SHELVED", "#9a86c9"],
     stuck: ["STUCK", "#ff5c5c"], failed: ["FAILED", "#ff5c5c"], gone: ["GONE", "#ff5c5c"], finished: ["DONE", "#7dff8a"], idle: ["IDLE", "#6b7a8f"] };
   let sessItems = [];
   const sessUI = sessList($("msessL"), { api: "api/sessions/board", get: () => sessItems, reload: () => loadSess(), alert: (t) => alert(t) });
@@ -761,7 +809,7 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
       if (!items.length) { $("msessL").replaceChildren(el("div", "none", "沒有 session")); return; }
       $("msessL").replaceChildren(...items.map((x) => {
         const [lb, col] = SS[x.state] || [x.state, "#888"], d = el("div", "s"), st = el("span", "st", lb), m = el("span", "m");
-        d.dataset.id = x.id; d.dataset.g = x.group; st.style.color = col;
+        d.dataset.id = x.id; d.dataset.g = "s"; st.style.color = col;
         const del = el("button", "sdel", "×"); del.type = "button"; del.setAttribute("aria-label", "刪除");
         const h = el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "") + " "); h.insertAdjacentHTML("beforeend", modelChip(x.model) + " " + tokChip(x.tok));
         m.append(el("span", "nm", x.name), h);

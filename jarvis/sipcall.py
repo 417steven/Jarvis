@@ -903,8 +903,8 @@ async def _ready(timeout: float = 15) -> None:
         raise SipError("網路電話還沒登入（看 data/sipcall/baresip.log）") from None
 
 
-async def call_owner(message: str) -> str:
-    """撥給主人；回傳結果摘要（沒接、通話內容）。"""
+async def call_owner(message: str, talk=None) -> str:
+    """撥給主人；回傳結果摘要（沒接、通話內容）。talk：接通後自己講的流程，沒給就是一般對話。"""
     from .events import bus
 
     if not enabled():
@@ -926,7 +926,7 @@ async def call_owner(message: str) -> str:
                 return "主人沒接（響了 45 秒）"
             if ev.get("type") != "CALL_ESTABLISHED":
                 return f"沒接通（{ev.get('param') or ev.get('type')}）"
-            return await _converse(c, first)
+            return await (talk or _converse)(c, first)
         finally:
             await _hangup(c)
             _phone.call = None

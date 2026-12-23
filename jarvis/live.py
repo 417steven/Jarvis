@@ -497,10 +497,11 @@ async def _status(host: str, sid: str) -> str:
         return ""
 
 
-async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing: bool = True) -> dict:
+async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing: bool = True, quick: float = 0) -> dict:
     """把 text 送進那個正在跑的 session，等它回答。
 
     回傳 {session, how: typed|message, reply, done, note}。done=False 表示時間到了它還在做。
+    quick > 0：確定送到之後只等到第 quick 秒（幾秒內就答完的照樣帶回來），還沒答完就先回來，後面由 watch() 回報。
     """
     text = text.strip()
     if not text:
@@ -535,7 +536,7 @@ async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing
     follow(host, a, size, ref)
     _talking.add(f"{host}:{sid}")
     try:
-        r = await _wait_reply(host, a, sid, size, ref, wait, typed, courier)
+        r = await _wait_reply(host, a, sid, size, ref, wait, typed, courier, quick)
         if not r["done"]:
             _recent.setdefault(sid, []).append((time.time(), " ".join(text.split())[:1500]))
         return r
@@ -560,13 +561,13 @@ def _was_sent(courier: str) -> bool:
     return bool(re.search(r"\bsent\b", courier, re.I)) and not re.search(r"FAILED|not sent|n't (?:sen[dt]|deliver)", courier, re.I)
 
 
-async def _wait_reply(host, a, sid, size, ref, wait, typed, courier):
+async def _wait_reply(host, a, sid, size, ref, wait, typed, courier, quick: float = 0):
     t0 = time.monotonic()
     wait = max(10.0, min(float(wait), 300.0))
     seen, texts, quiet, last_size = False, [], 0, size
-    done = blocked = False
+    done = blocked = left = False
     while time.monotonic() - t0 < wait:
-        await asyncio.sleep(3)
+        await asyncio.sleep(2 if quick and time.monotonic() - t0 < quick else 3)
         now_size, raw = await _read(host, sid, size)
         if now_size < size:  # 紀錄檔被換掉（/clear 之類）
             break
@@ -591,6 +592,9 @@ async def _wait_reply(host, a, sid, size, ref, wait, typed, courier):
             if st in ("idle", "gone", "") or quiet >= 3:
                 done = True
                 break
+        if quick and time.monotonic() - t0 >= quick - 0.2:  # 已經確定送到（seen）：不佔著 Jarvis 等它做完
+            left = True
+            break
     if not seen and not typed and "SENT" in courier:
         w = await waiting_note(host, sid)
         if w:  # 停在批准視窗：訊息排著，批准之後它才會讀到。不算失敗，也不要重送
@@ -614,6 +618,7 @@ async def _wait_reply(host, a, sid, size, ref, wait, typed, courier):
         "session": a.get("name") or sid, "session_id": sid, "how": "typed" if typed else "message",
         "reply": reply, "done": done,
         "note": ("" if done else ("它停在權限批准視窗，系統會另外問主人要不要批准，不必你處理。" if blocked else
+                                  "已經送到，它正在處理。直接跟主人說已經交代了；它講完時系統會自動摘要回報給主人。不要等、不要查、不要重送。" if left else
                                   "時間到了它還沒講完（可能還在做事）；它講完時系統會自動摘要回報給主人，不必一直查。"))
         + ("" if typed else " 這則是以「另一個 session 的訊息」送進去的：它知道不是主人親手打的，要動手改東西時可能會先問主人。"),
     }
@@ -1094,6 +1099,10 @@ _SAFE_CMDS = {"ls", "ll", "pwd", "cat", "head", "tail", "wc", "grep", "egrep", "
 _SAFE_GIT = {"status", "log", "diff", "show", "rev-parse", "ls-files", "blame"}
 _SAFE_TOOLS = {"Read", "Glob", "Grep", "LS"}
 _FIND_BAD = {"-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls"}
+# 會寫檔或執行別的程式的參數：長參數看開頭（GNU 的長參數可以只打前幾個字），短參數看那一串字母裡有沒有
+_BAD_LONG = {"sort": ("--o", "--co"), "rg": ("--pre", "--hostname-bin"), "fd": ("--exec",), "nvidia-smi": ("--fi",),
+             "file": ("--co",), "git": ("--ou",)}
+_BAD_SHORT = {"sort": "o", "tree": "o", "fd": "xX", "nvidia-smi": "f", "file": "C"}
 
 
 def safe_tool(tool: str, detail: str) -> bool:
@@ -1110,7 +1119,7 @@ def safe_tool(tool: str, detail: str) -> bool:
     cmd = re.sub(r"\s*\d?>\s*/dev/null|\s*2>&1", "", cmd)  # 丟掉輸出的轉向不算寫檔
     if ">" in cmd or "<" in cmd:
         return False
-    for seg in re.split(r"&&|\|\||;|\|", cmd):
+    for seg in re.split(r"&&|\|\||[;|&]", cmd):  # 單一個 & 也會接著跑下一個指令
         try:
             w = shlex.split(seg)
         except ValueError:
@@ -1119,7 +1128,10 @@ def safe_tool(tool: str, detail: str) -> bool:
             return False
         if w[0] == "find" and _FIND_BAD & set(w):
             return False
-        if w[0] == "sort" and any(x == "-o" or x.startswith("--output") for x in w):
+        longs, shorts = _BAD_LONG.get(w[0], ()), set(_BAD_SHORT.get(w[0], ""))
+        if any(x.startswith(longs) if x.startswith("--") else x.startswith("-") and shorts & set(x) for x in w[1:] if longs or shorts):
+            return False
+        if w[0] == "uniq" and sum(not x.startswith("-") for x in w[1:]) > 1:  # 第二個檔名是輸出檔
             return False
         if w[0] == "git":
             sub = [x for x in w[1:] if not x.startswith("-")]
@@ -1330,10 +1342,21 @@ async def watch(deliver, interval: int = 20) -> None:
 
     log = logging.getLogger(__name__)
     last_sizes: dict[str, int] = {}
+    FAST = 5  # 剛傳過話、還在等它回答的 session：5 秒看一次（傳話不再等它做完，答完要盡快回報）。其他的照 interval
+    tick = 0
     while True:
-        await asyncio.sleep(interval)
+        await asyncio.sleep(FAST)
+        tick += FAST
+        full = tick >= interval
+        if full:
+            tick = 0
         try:
             d = _load()
+            if not full:
+                # 只看 30 分鐘內傳過話、還沒等到回答的（一直沒回的不要每 5 秒連一次那台機器）
+                d = {k: v for k, v in d.items() if v.get("wait_ref") and time.time() - (v.get("until", 0) - FOLLOW_HOURS * 3600) < 1800}
+                if not d:
+                    continue
             maps: dict[str, dict] = {}
             for h in {v["host"] for v in d.values()}:
                 try:

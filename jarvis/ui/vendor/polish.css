@@ -1,0 +1,170 @@
+/* 按鈕和視窗的質感（主人 2026-12-23：版面、顏色維持原狀，導角和按鈕細節做得更有質感，參考 ui.master.co/components）。
+   做法照那套元件的材質：
+     按鈕＝一小片浮起來的面：上亮下暗的漸層、上緣一條半像素高光、底下兩層很短的陰影；
+           滑鼠移上去浮起半像素，按下去往下沉、變成凹進去的。狀態靠光影和深度表現，不是靠發光。
+     輸入框＝往下凹的槽（內陰影），點進去外面多一圈淡淡的框。
+     視窗＝一片有厚度的板子：上緣高光、半像素的邊、近遠三層陰影；標題列上面亮一點點。
+     圓角照大小配：外層大、裡面的小（裡面 = 外面 − 內距）。
+   顏色全部沿用主題色（Jarvis 橘、Rebekah 紫羅蘭），mercury 的值在 mercury.css 另外給。 */
+:root {
+  --p-ease: cubic-bezier(.22, 1, .36, 1);
+  --p-face: linear-gradient(180deg, rgba(255, 255, 255, .17), rgba(255, 255, 255, .035) 46%, rgba(255, 255, 255, .085));
+  --p-edge-hi: rgba(var(--ac), .62);
+  --p-raised: inset 0 1px 0 rgba(255, 255, 255, .34), inset 0 -1px 0 rgba(255, 255, 255, .08), inset 0 0 0 .5px rgba(255, 255, 255, .13), 0 2px 6px -2px rgba(0, 0, 0, .5);
+  --p-raised-hover: inset 0 1px 0 rgba(255, 255, 255, .5), inset 0 -1px 0 rgba(255, 255, 255, .13), inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 6px 14px -6px rgba(0, 0, 0, .55);
+  --p-pressed: inset 0 2px 5px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .1);
+  --p-well: inset 0 1px 2px -.5px rgba(0, 0, 0, .6), 0 .5px 0 rgba(255, 255, 255, .05);
+  --p-focus: 0 0 0 3px rgba(var(--ac), .16);
+  --p-win: inset 0 .5px 0 rgba(255, 255, 255, .14), 0 0 0 .5px rgba(0, 0, 0, .6), 0 2px 4px -1px rgba(0, 0, 0, .45), 0 16px 32px -12px rgba(0, 0, 0, .6), 0 40px 90px -24px rgba(0, 0, 0, .62), 0 0 40px rgba(var(--ac), .1);
+  --p-bar: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, 0));
+  --p-rb: 12px; --p-rbs: 8px; --p-rbl: 12px; --p-shape: round;
+  /* 玻璃（主人 2026-12-23）：框、視窗的底。上面一層是由上往下淡掉的反光 */
+  --g-pan: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 34%), linear-gradient(160deg, rgba(var(--pbg1), .06), rgba(var(--pbg2), .04));
+  --g-win: linear-gradient(180deg, rgba(255, 255, 255, .065), rgba(255, 255, 255, 0) 120px), rgba(6, 6, 8, .16);
+  --g-pblur: blur(2px) saturate(1.4); --g-blur: blur(4px) saturate(1.4) brightness(.74);   /* 主人 2026-12-23：還是太霧 → 後面只糊一點點，靠壓暗讓字看得清楚 */
+}
+@supports (corner-shape: squircle) { :root { --p-rb: 16px; --p-rbs: 12px; --p-rbl: 18px; --p-shape: squircle; } }
+
+/* ---------- 按鈕 ---------- */
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp) button:not(.orb, .bare),
+:root #setp .whd button, :root #filebox .fhd button, :root .jp .hd button, :root #cmd > button, :root .appr button, :root .callcard button,
+:root #asrList button, :root #layHint button, :root .swt, :root #spWt {
+  border-radius: var(--p-rb); corner-shape: var(--p-shape); background-image: var(--p-face); box-shadow: var(--p-raised);
+  transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), background-color .16s var(--p-ease), border-color .16s var(--p-ease), color .16s var(--p-ease), opacity .16s var(--p-ease), filter .16s var(--p-ease);
+}
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp) button:not(.orb, .bare):hover:not(:disabled),
+:root #setp .whd button:hover, :root #filebox .fhd button:hover, :root .jp .hd button:hover:not(:disabled), :root #cmd > button:hover:not(:disabled), :root .appr button:hover:not(:disabled),
+:root .callcard button:hover, :root #asrList button:hover:not(:disabled), :root #layHint button:hover, :root .swt:hover, :root #spWt:hover {
+  translate: 0 -.5px; background-image: var(--p-face); box-shadow: var(--p-raised-hover); border-color: var(--p-edge-hi);
+}
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp) button:not(.orb, .bare):active:not(:disabled),
+:root #setp .whd button:active, :root #filebox .fhd button:active, :root .jp .hd button:active:not(:disabled), :root #cmd > button:active:not(:disabled), :root .appr button:active:not(:disabled),
+:root .callcard button:active, :root #asrList button:active:not(:disabled), :root #layHint button:active, :root .swt:active, :root #spWt:active {
+  translate: 0 .5px; background-image: none; box-shadow: var(--p-pressed); transition-duration: .07s;
+}
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp, #filebox, .jp, #cmd, .appr, .callcard, #asrList, #layHint, #dock, #toolbar) button:focus-visible, :root #wrenchBtn:focus-visible {
+  outline: 2px solid rgba(var(--ac), .85); outline-offset: 2px;
+}
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, .jp .hd, #cmd, .appr, #asrList) button:disabled { background-image: none; box-shadow: none; translate: none; }
+/* 小顆的（框標題列、視窗標題列裡的）圓角小一點；輸入列的大一點 */
+:root .jp .hd button, :root :is(#setp, :is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp) .whd button, :root #filebox .fhd button, :root #layHint button, :root .appr .hint button, :root .swt, :root #spWt { border-radius: var(--p-rbs); }
+:root #cmd > button { border-radius: var(--p-rbl); }
+/* 本來就該是別的形狀的：膠囊、連在一起的一組 */
+:root :is(#scp,.scp) .skh button { border-radius: 999px; corner-shape: round; }
+:root #sklp .md button { border-radius: 0; corner-shape: round; translate: none; box-shadow: none; }
+:root #sklp .md button:first-child { border-radius: var(--p-rbs) 0 0 var(--p-rbs); }
+:root #sklp .md button:last-child { border-radius: 0 var(--p-rbs) var(--p-rbs) 0; }
+:root #sklp .md button:hover, :root #sklp .md button:active { translate: none; box-shadow: none; }
+:root #cmd > button.tts.off { background-image: none; box-shadow: none; }
+:root #sklp button.nm { background-image: none !important; box-shadow: none !important; translate: none !important; }
+/* 選單裡的每一項：平常是平的，滑鼠移上去才浮成一片玻璃 */
+:root :is(#scp,.scp) .mdp .it:not(:hover) { background-image: none; box-shadow: none; }
+
+/* 主要動作（一個畫面一顆）：主題色的玻璃，字和圖示也是主題色（主人 2026-12-23：不要實心） */
+:root #cmd > button[type=submit], :root :is(#scp,.scp) .cb button.go, :root #wtp button.go {
+  background-color: rgba(var(--ac), .2); background-image: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .03) 46%, rgba(var(--ac), .18));
+  color: rgb(var(--ac)); border-color: rgba(var(--ac), .62); font-weight: 700; text-shadow: none;
+  -webkit-backdrop-filter: blur(4px) saturate(1.6); backdrop-filter: blur(4px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .42), inset 0 -1px 0 rgba(var(--ac), .32), inset 0 0 14px rgba(var(--ac), .16), 0 2px 6px -2px rgba(0, 0, 0, .5);
+}
+:root #cmd > button[type=submit]:hover:not(:disabled), :root :is(#scp,.scp) .cb button.go:hover:not(:disabled), :root #wtp button.go:hover:not(:disabled) {
+  background-color: rgba(var(--ac), .3); background-image: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, .06) 46%, rgba(var(--ac), .24));
+  border-color: rgb(var(--ac)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -1px 0 rgba(var(--ac), .4), inset 0 0 16px rgba(var(--ac), .22), 0 6px 14px -6px rgba(0, 0, 0, .55);
+}
+:root #cmd > button[type=submit]:active:not(:disabled), :root :is(#scp,.scp) .cb button.go:active:not(:disabled), :root #wtp button.go:active:not(:disabled) {
+  background-color: rgba(var(--ac), .16); background-image: none; box-shadow: inset 0 2px 5px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(var(--ac), .3);
+}
+:root #cmd > button[type=submit] .ico { width: 20px; height: 20px; vertical-align: middle; }
+
+/* 右下角的圓鈕（齒輪、全螢幕、板手）和設定清單裡的開關格 */
+:root :is(#dock button, #wrenchBtn) { background-image: var(--p-face); box-shadow: var(--p-raised); transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), background-color .16s var(--p-ease), border-color .16s var(--p-ease); }
+:root :is(#dock button, #wrenchBtn):hover { translate: 0 -.5px; box-shadow: var(--p-raised-hover); }
+:root :is(#dock button, #wrenchBtn):active { translate: 0 .5px; background-image: none; box-shadow: var(--p-pressed); transition-duration: .07s; }
+:root #toolbar button { border-radius: var(--p-rb) !important; corner-shape: var(--p-shape); background-image: var(--p-face) !important; box-shadow: var(--p-raised);
+  transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), border-color .16s var(--p-ease), color .16s var(--p-ease); }
+:root #toolbar button:hover { translate: 0 -.5px; box-shadow: var(--p-raised-hover); }
+:root #toolbar button:active { translate: 0 .5px; background-image: none !important; box-shadow: var(--p-pressed); transition-duration: .07s; }
+:root #toolbar button.on { box-shadow: var(--p-pressed); background-image: none !important; }   /* 開著的：按下去的樣子 */
+
+/* ---------- 輸入框、下拉選單：凹槽 ---------- */
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp) :is(textarea, input[type=text], input[type=search], input[type=url], input[type=password], input:not([type])),
+:root :is(:is(#scp,.scp), #nsp, :is(#prjp,.prjp)) select {
+  border-radius: var(--p-rb); corner-shape: var(--p-shape); box-shadow: var(--p-well);
+  transition: border-color .16s var(--p-ease), box-shadow .16s var(--p-ease);
+}
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp) :is(textarea, input[type=text], input[type=search], input[type=url], input[type=password], input:not([type])):focus,
+:root :is(:is(#scp,.scp), #nsp, :is(#prjp,.prjp)) select:focus { outline: none; border-color: rgba(var(--ac), .7); box-shadow: var(--p-well), var(--p-focus); }
+:root :is(#scp,.scp) .whd select { border-radius: var(--p-rbs); box-shadow: var(--p-raised); background-image: var(--p-face); }
+
+/* ---------- 視窗 ---------- */
+:root:root :is(#setp, #filebox, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) { box-shadow: var(--p-win); }
+@media (min-width: 701px) { :root:root :is(#scp,.scp) { box-shadow: var(--p-win); } }
+:root :is(#setp, :is(#scp,.scp), :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd, :root #filebox .fhd { background-image: var(--p-bar); }
+:root :is(.appr, .callcard) { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .13), 0 0 0 .5px rgba(0, 0, 0, .55), 0 2px 4px -1px rgba(0, 0, 0, .45), 0 16px 36px -12px rgba(0, 0, 0, .62), 0 0 30px rgba(190, 24, 40, .22); }
+:root .callcard { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .13), 0 0 0 .5px rgba(0, 0, 0, .55), 0 2px 4px -1px rgba(0, 0, 0, .45), 0 16px 36px -12px rgba(0, 0, 0, .62); }
+:root :is(#slash, #modelMenu) { box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .12), 0 0 0 .5px rgba(0, 0, 0, .55), 0 12px 28px -10px rgba(0, 0, 0, .65), 0 28px 60px -20px rgba(0, 0, 0, .6); }
+/* 視窗裡的訊息泡泡、選項卡：圓角跟著外層縮（外 18 − 內距 ≈ 12） */
+:root :is(#scp,.scp) .m pre, :root :is(#scp,.scp) .ak { border-radius: var(--p-rb); corner-shape: var(--p-shape); }
+
+/* ---------- 選單（主人 2026-12-23：所有下拉選單都要有圓角和質感）----------
+   自己畫的選單（打「/」跳出來的、選大腦的、session 視窗裡的）：一片半透明的板子，後面的畫面糊掉透過來，上緣一條高光；
+   裡面每一項是小一號圓角的一格（外圈圓角 − 內距）。顏色照舊。
+   系統的下拉選單（<select>）：瀏覽器支援的話（Chromium 135 以上）改用可以自己上樣式的那一種，長得跟上面一樣；不支援就維持系統原樣。 */
+:root :is(#slash, #modelMenu), :root :is(#scp,.scp) .sl {
+  padding: 6px; border-radius: var(--p-rbl); corner-shape: var(--p-shape);
+  background: linear-gradient(180deg, rgba(26, 26, 30, .4), rgba(8, 8, 10, .48));
+  -webkit-backdrop-filter: blur(8px) saturate(1.4) brightness(.72); backdrop-filter: blur(8px) saturate(1.4) brightness(.72);
+  box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(0, 0, 0, .55), 0 12px 28px -10px rgba(0, 0, 0, .65), 0 28px 60px -20px rgba(0, 0, 0, .6);
+}
+:root #slash .it, :root #modelMenu div, :root :is(#scp,.scp) .sl .it { border-radius: calc(var(--p-rbl) - 5px); corner-shape: var(--p-shape); }
+:root #slash .it, :root :is(#scp,.scp) .sl .it { padding: 8px 12px; }
+@supports (appearance: base-select) {
+  :root select, :root select::picker(select) { appearance: base-select; }
+  :root select { display: inline-flex; align-items: center; gap: 6px; min-block-size: 0; }
+  :root select::picker-icon { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg; opacity: .6; transition: rotate .18s var(--p-ease), margin .18s var(--p-ease); }
+  :root select:open::picker-icon { rotate: 225deg; margin-top: 4px; }
+  :root select::picker(select) {
+    margin: 6px 0; padding: 6px; min-width: max(150px, anchor-size(width)); max-height: min(46vh, 420px); overflow: auto; box-sizing: border-box;
+    border: 1px solid rgba(255, 255, 255, .13); border-radius: var(--p-rbl); corner-shape: var(--p-shape);
+    background: linear-gradient(180deg, rgba(26, 26, 30, .42), rgba(8, 8, 10, .5)); color: var(--text); font: 13px/1.35 var(--sans);
+    -webkit-backdrop-filter: blur(8px) saturate(1.4) brightness(.72); backdrop-filter: blur(8px) saturate(1.4) brightness(.72);
+    box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .2), 0 0 0 .5px rgba(0, 0, 0, .55), 0 12px 28px -10px rgba(0, 0, 0, .65), 0 28px 60px -20px rgba(0, 0, 0, .6);
+    opacity: 0; translate: 0 -4px; transition: opacity .14s var(--p-ease), translate .14s var(--p-ease), overlay .14s allow-discrete, display .14s allow-discrete;
+  }
+  :root select:open::picker(select) { opacity: 1; translate: none; }
+  @starting-style { :root select:open::picker(select) { opacity: 0; translate: 0 -4px; } }
+  :root select option { display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 12px; border-radius: calc(var(--p-rbl) - 5px); corner-shape: var(--p-shape); color: var(--text); background: none; white-space: nowrap; }
+  :root select option:hover, :root select option:focus-visible { background: rgba(var(--ac), .16); outline: none; }
+  :root select option:checked { font-weight: 600; background: rgba(var(--ac), .1); }
+  :root select option:disabled { opacity: .45; }
+  :root select option::checkmark { order: 2; margin-left: auto; content: ""; width: 9px; height: 5px; border: solid rgb(var(--ac)); border-width: 0 0 1.8px 1.8px; rotate: -45deg; translate: 0 -2px; }
+}
+/* 專案視窗的標題：專案名字太長就截掉 */
+:root :is(#prjp,.prjp) .whd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- 玻璃：框和跳出的視窗（更透、後面糊掉、上緣一條亮邊）---------- */
+:root .jp, :root .panel { background: var(--g-pan); -webkit-backdrop-filter: var(--g-pblur); backdrop-filter: var(--g-pblur);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), 0 0 24px rgba(var(--ac), .1), inset 0 0 28px rgba(var(--ac), .045), 0 12px 28px -16px rgba(0, 0, 0, .6); }
+:root:root :is(#setp, #filebox, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) { background: var(--g-win); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+@media (min-width: 701px) { :root:root :is(#scp,.scp) { background: var(--g-win); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); } }
+:root :is(#setp, #filebox, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp, :is(#scp,.scp)) { text-shadow: 0 0 2px rgba(0, 0, 0, .9); }
+
+/* ---------- 拉桿：玻璃槽裡一段主題色，上面一顆半透明的玻璃鈕（主人 2026-12-23）----------
+   --p 是目前的位置（0–1，程式填）；--gd 是方向（90deg 橫的、0deg 直的）；--gk 鈕的大小、--gt 槽的粗細 */
+:root input[type=range].gl { -webkit-appearance: none; appearance: none; background: none; --p: .5; --gd: 90deg; --gk: 16px; --gt: 6px; }
+:root input[type=range].gl::-webkit-slider-runnable-track { block-size: var(--gt); border-radius: 99px;
+  background: linear-gradient(var(--gd), rgba(var(--ac), .92) calc(var(--gk) / 2 + var(--p) * (100% - var(--gk))), rgba(255, 255, 255, .1) 0);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .55), inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 .5px 0 rgba(255, 255, 255, .14); }
+:root input[type=range].gl::-moz-range-track { block-size: var(--gt); border-radius: 99px;
+  background: linear-gradient(var(--gd), rgba(var(--ac), .92) calc(var(--gk) / 2 + var(--p) * (100% - var(--gk))), rgba(255, 255, 255, .1) 0);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .55), inset 0 0 0 .5px rgba(255, 255, 255, .22), 0 .5px 0 rgba(255, 255, 255, .14); }
+:root input[type=range].gl::-webkit-slider-thumb { -webkit-appearance: none; inline-size: var(--gk); block-size: var(--gk); margin-block-start: calc((var(--gt) - var(--gk)) / 2); border: 0; border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .66), rgba(255, 255, 255, .2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .3), inset 0 0 0 .5px rgba(255, 255, 255, .55), 0 2px 6px rgba(0, 0, 0, .5); transition: scale .12s var(--p-ease); }
+:root input[type=range].gl::-moz-range-thumb { inline-size: var(--gk); block-size: var(--gk); border: 0; border-radius: 50%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .66), rgba(255, 255, 255, .2));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .3), inset 0 0 0 .5px rgba(255, 255, 255, .55), 0 2px 6px rgba(0, 0, 0, .5); }
+:root input[type=range].gl:active::-webkit-slider-thumb { scale: 1.15; }
+:root input[type=range].gl:focus-visible { outline: 2px solid rgba(var(--ac), .7); outline-offset: 3px; border-radius: 8px; }
+
+@media (prefers-reduced-motion: reduce) { :root :is(button, #wrenchBtn, .swt) { transition: none !important; translate: none !important; } }

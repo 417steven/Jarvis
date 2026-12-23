@@ -167,7 +167,7 @@ async def main() -> int:
 
     await mobile_relay.start()  # 手機版 HTTPS（只在 127.0.0.1，經主人電腦中繼進來）
     public = None
-    if settings.tunnel == "cloudflared":
+    if settings.tunnel == "cloudflared" and settings.retell_api_key:  # 通道只給 Retell 用：沒設定就不對外開
         from . import tunnel
 
         # 只有 /retell/* 的公開入口，通道連到這裡；操作介面不會對外
@@ -215,6 +215,8 @@ async def main() -> int:
     from . import localvoice
 
     tasks.append(asyncio.create_task(localvoice.warmup()))
+    from .agent import OWNER_KEY as _OK, brain as _brain
+    asyncio.get_running_loop().call_later(8, _brain.warm, _OK)  # 大腦的常駐連線先開好：重啟後第一句不用等
     from . import tokenuse
     tasks.append(asyncio.create_task(tokenuse.watch()))  # 每個 session、專案燒多少 token
     from . import sipcall
@@ -225,6 +227,9 @@ async def main() -> int:
     tasks.append(asyncio.create_task(callrules.run(session_report)))  # 主人自訂的電話規則
     from . import skillsync
     tasks.append(asyncio.create_task(skillsync.watch()))  # 勾了「Session 也用」的 skill 同步到各台的 Claude Code
+    from . import restart, treemode
+    tasks.append(asyncio.create_task(treemode.watch(server.notify)))  # 自動合併了什麼、哪個沒合併
+    tasks.append(asyncio.create_task(restart.watch(server.notify, lambda: api.started)))  # 程式改了：問主人什麼時候重啟
     tasks.append(asyncio.create_task(alerts.run()))  # 定時提醒、行程前提醒  # 先把本地語音模型載入，第一次說話才不會等
     try:
         await api.serve()  # Ctrl+C / SIGTERM 會讓這行結束

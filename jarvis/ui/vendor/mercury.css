@@ -1,0 +1,281 @@
+/* mercury 模式，第三版「Console」（主人 2026-12-23 從五張設計稿裡選的 v3，參考 ui.master.co/components）。
+   全部掛在 html.mercury 底下，關掉就完全不影響原本的樣子。開關、狀態列的數字、球要畫在哪在 mercury.js。
+   版面：最上面一條狀態列；左邊一欄 Sessions、Projects（有音樂時最下面多一條音樂）；
+         中間是舞台（神經網的球，圓環在右上角），舞台下面是輸入框；右邊一欄 Activity、Devices。
+   材質：石墨灰一條色階（頁面 → 卡片 → 浮起），細邊線 10% 白，不發光、不模糊；字用 Geist／Geist Mono，中文照原本的字。
+         標題用一般大小寫，不用大寫寬字距。顏色只留給有意義的東西：session 狀態、顯示卡分級、離線。
+   只留（主人 2026-12-22）：音樂、Sessions、Projects、Devices、Activity、圓環；其他框不畫。球不轉、平面；圓環照樣轉。 */
+@font-face { font-family: "Geist"; src: url("/ui/vendor/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("/ui/vendor/geist-mono.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+#mcbar, #mcviz, #lastp { display: none; }
+
+html.mercury {
+  --bg: #0a0a0a; --panel: #121212; --line: rgba(255, 255, 255, .1); --text: #ededed; --muted: #8a8a8f;
+  --ac: 237, 237, 237; --acb: 214, 214, 214; --acc: 226, 226, 226; --ac2: #f2f2f2; --hot: #ffffff; --hint: #a1a1a6; --onac: #0a0a0a; --pbg1: 24, 24, 24; --pbg2: 14, 14, 14;
+  --m-deep: #070707; --m-card: #121212; --m-raise: #1e1e1e; --m-t1: #ededed; --m-t2: #a1a1a6; --m-t3: #85858b;
+  --mlat: "Geist", "Inter", "Segoe UI", system-ui; --mmono: "Geist Mono", "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas;
+  --cjk: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei";
+  --sans: var(--mlat), var(--cjk), sans-serif; --mono: var(--mmono), var(--cjk), monospace; --scifi: var(--mlat), var(--cjk), sans-serif;
+  --jglow: transparent; --wr: 12px; --wrp: 16px; --wrs: 12px;
+  /* 按鈕、輸入框、視窗的材質（polish.css 用這幾個）：石墨灰版 */
+  --p-face: linear-gradient(180deg, rgba(255, 255, 255, .13), rgba(255, 255, 255, .03) 46%, rgba(255, 255, 255, .07));
+  --p-edge-hi: rgba(255, 255, 255, .22);
+  --p-raised: inset 0 1px 0 rgba(255, 255, 255, .24), inset 0 -1px 0 rgba(255, 255, 255, .06), inset 0 0 0 .5px rgba(255, 255, 255, .1), 0 2px 5px -2px rgba(0, 0, 0, .5);
+  --p-raised-hover: inset 0 1px 0 rgba(255, 255, 255, .36), inset 0 -1px 0 rgba(255, 255, 255, .1), inset 0 0 0 .5px rgba(255, 255, 255, .16), 0 5px 12px -5px rgba(0, 0, 0, .55);
+  --p-pressed: inset 0 1px 2px rgba(0, 0, 0, .6), inset 0 0 0 .5px rgba(255, 255, 255, .05);
+  --p-well: inset 0 1px 2px -.5px rgba(0, 0, 0, .5), 0 .5px 0 rgba(255, 255, 255, .04);
+  --p-focus: 0 0 0 3px rgba(255, 255, 255, .1);
+  --p-win: inset 0 .5px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(255, 255, 255, .1), 0 2px 4px -1px rgba(0, 0, 0, .5), 0 16px 32px -12px rgba(0, 0, 0, .7), 0 40px 90px -24px rgba(0, 0, 0, .7);
+  --p-bar: none;
+  --p-rb: 8px; --p-rbs: 6px; --p-rbl: 8px; --p-shape: round;
+  /* 版面：邊界、間距、狀態列高、輸入框高、左欄寬、右欄寬、裝置框高 */
+  --mm: 16px; --mg: 12px; --mh: 56px; --mcmd: 56px;
+  --lw: clamp(264px, 16.7vw, 340px); --rw: clamp(300px, 20.2vw, 400px); --dh: clamp(250px, 37vh, 400px);
+  --th: clamp(184px, 29vh, 320px);   /* Last task 那一框的高：1080 的螢幕放得下七列加語音合成那一行 */
+  --ct: calc(var(--mh) + var(--mm));                                    /* 內容從哪裡開始 */
+  --ch: calc(100vh - var(--ct) - var(--mm));                           /* 右欄的高（到最下面） */
+  --sh: calc(var(--ch) - var(--mcmd) - var(--mg));                     /* 舞台的高（下面留給輸入框） */
+  --sl: calc(var(--mm) + var(--lw) + var(--mg));                       /* 舞台左邊 */
+  --sw: calc(100vw - 2 * var(--mm) - var(--lw) - var(--rw) - 2 * var(--mg));   /* 舞台寬 */
+}
+/* 只留那幾個：其他的框整個不畫（資料還是照常更新，狀態列的數字照樣抓得到） */
+html.mercury :is(#left, #news, #cal, #todo, #stocks, #wx, #fact, #netact) { display: none !important; }
+html.mercury.rbk { --ac: 232, 228, 246; --acb: 208, 202, 232; --acc: 220, 214, 240; --ac2: #ece8f6; --hot: #fcfaff; --hint: #a8a3b8; --onac: #0c0a14; }
+html.mercury, html.mercury body { background: #0a0a0a; }
+
+/* ---- 全部：不發光、不模糊 ---- */
+html.mercury body *, html.mercury body *::before, html.mercury body *::after { text-shadow: none !important; }
+html.mercury body * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.mercury:not(.webmode) :is(#entity, #entityBg), html.mercury #graph { filter: grayscale(1); }   /* 粒子和節點圖也變黑白 */
+
+/* ---- 框：卡片 ---- */
+html.mercury :is(.panel, .jp) { background: var(--m-card); border: 1px solid var(--line); border-radius: 12px; corner-shape: round; box-shadow: none; }
+html.mercury .jp::before { display: none; }
+html.mercury :is(#sessp, #projs, #lastp) { background: var(--m-deep); }
+html.mercury .jp .hd, html.mercury #feed > .label {
+  display: flex; align-items: center; gap: 8px; flex: none; box-sizing: border-box; height: 44px; padding: 0 10px 0 16px; margin: 0;
+  font: 500 13px/1 var(--sans); letter-spacing: 0; color: var(--m-t1); text-transform: none; border-bottom: 1px solid var(--line); background: none;
+}
+html.mercury .jp .hd > span:first-child { display: inline-block; text-transform: lowercase; white-space: nowrap; flex: none; }
+html.mercury .jp .hd > span:first-child::first-letter { text-transform: uppercase; }
+html.mercury .jp .hd .n { font: 400 12px/1 var(--mono); letter-spacing: 0; color: var(--m-t3); text-transform: none; padding-right: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.mercury .jp .hd button { white-space: nowrap; flex: none; height: 26px; padding: 0 10px; font: 500 12px/1 var(--sans); letter-spacing: 0; }
+html.mercury .jp .hd .spAdd { width: 26px; height: 26px; padding: 0; margin: -4px 0; }   /* 「＋」是正方形的小鈕：上一行的左右內距會把加號擠歪 */
+html.mercury .jp .bd { padding: 6px 12px 10px; }
+html.mercury .wgr .se { right: 4px; bottom: 4px; opacity: .5; }
+
+/* Sessions、Projects：一列一筆，狀態是淡底色的小標籤（顏色照原本的意思，底色 16%） */
+html.mercury #sessp .bd { padding: 4px 12px 8px; font-size: 13px; }
+html.mercury #sessp .s { gap: 2px 10px; padding: 8px 0; border-bottom-color: rgba(255, 255, 255, .06); }
+html.mercury #sessp .nm { font: 500 13px/1.4 var(--sans); color: var(--m-t1); }
+html.mercury #sessp :is(.h, .dt, .na) { font: 400 11px/1.45 var(--sans); color: var(--m-t3); letter-spacing: 0; }
+html.mercury #sessp .h { font-family: var(--mono); font-size: 11px; }
+html.mercury #projs .p { padding: 8px 4px; border-bottom-color: rgba(255, 255, 255, .06); border-radius: 8px; }
+html.mercury #projs .p:hover { background: var(--m-raise); }
+html.mercury #sessp .s > :not(.st), html.mercury #projs .p > :not(.pst) { filter: grayscale(1); }
+html.mercury :is(#sessp .st, #projs .pst, :is(#scp,.scp) .whd .st) {
+  animation: none !important; display: inline-block; box-sizing: border-box; min-width: 64px; padding: 0 8px; text-align: center;
+  font: 500 11px/20px var(--mono); letter-spacing: 0; text-transform: lowercase; border: 0 !important; border-radius: 8px;
+  color: var(--m-t2) !important; background: rgba(255, 255, 255, .07);
+}
+html.mercury :is(#sessp .st, #projs .pst, :is(#scp,.scp) .whd .st)::first-letter { text-transform: uppercase; }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="working"]) { color: #6cb6ff !important; background: rgba(90, 162, 240, .17); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="waiting"]) { color: #f2c94c !important; background: rgba(226, 179, 64, .17); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="asking"]) { color: #ff9d4d !important; background: rgba(240, 138, 60, .18); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="blocked"]) { color: #ff86c8 !important; background: rgba(255, 95, 184, .17); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="stuck"], [data-s="failed"]) { color: #ff6b6b !important; background: rgba(229, 72, 77, .2); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="finished"], [data-s="done"]) { color: #4cc38a !important; background: rgba(76, 195, 138, .16); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="idle"], [data-s="paused"]) { color: var(--m-t2) !important; background: rgba(255, 255, 255, .07); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="shelved"]) { color: var(--m-t3) !important; background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+html.mercury :is(#sessp .st, #projs .pst):is([data-s="gone"]) { color: #ff6b6b !important; background: transparent; box-shadow: inset 0 0 0 1px rgba(229, 72, 77, .45); }
+
+/* Last task：上一個任務每一段花了多久。細的分段條（8px、兩頭圓、段和段之間留 2px），下面一列一段：色塊、名稱、時間、佔比 */
+html.mercury #lastList { padding: 10px 16px 10px 16px; font: 400 12px/1.4 var(--sans); color: var(--m-t2); }
+#lastList .tq { font: 500 13px/1.4 var(--sans); color: var(--m-t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lastList .tm { font: 400 11px/1.4 var(--sans); color: var(--m-t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lastList .tbar { display: flex; gap: 2px; height: 8px; margin: 10px 0 6px; }
+#lastList .tbar i { position: relative; min-width: 0; border-radius: 4px; outline: 0; transition: opacity .16s cubic-bezier(.22, 1, .36, 1); }
+#lastList .tbar i::before { content: ""; position: absolute; inset: -8px 0; }   /* 感應範圍比條本身高，好指 */
+#lastList .tbar i:focus-visible { box-shadow: 0 0 0 2px var(--m-deep), 0 0 0 3.5px var(--m-t1); }
+#lastList.dim .tbar i:not(.hi) { opacity: .3; }
+#lastList ul { list-style: none; margin: 0; padding: 0; }
+#lastList li { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 34px; align-items: center; gap: 10px; height: 22px; margin: 0 -6px; padding: 0 6px; border-radius: 8px; }
+#lastList li.hi { background: var(--m-raise); }
+#lastList li i { width: 8px; height: 8px; border-radius: 2px; }
+#lastList li .nm { color: var(--m-t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#lastList small { font-size: 11px; color: var(--m-t3); }
+#lastList :is(li b, .tsp b) { font: 500 12px/1 var(--mono); color: var(--m-t1); font-variant-numeric: tabular-nums; text-align: right; }
+#lastList li em { font: 400 11px/1 var(--mono); font-style: normal; color: var(--m-t3); font-variant-numeric: tabular-nums; text-align: right; }
+#lastList .tsp { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .06); }
+html.mercury #lastList .none { padding: 2px 0 0; color: var(--m-t3); font: 400 12px/1.6 var(--sans); letter-spacing: 0; text-align: left; }
+
+/* 選單：黑白灰的毛玻璃板子；系統的下拉選單（<select>）也是 */
+html.mercury :is(#slash, #modelMenu), html.mercury :is(#scp,.scp) .sl { background: rgba(24, 24, 24, .44) !important; -webkit-backdrop-filter: blur(8px) saturate(1.2) brightness(.72); backdrop-filter: blur(8px) saturate(1.2) brightness(.72); border-radius: 12px; }
+html.mercury select::picker(select) { background: rgba(24, 24, 24, .86); border-color: rgba(255, 255, 255, .12); color: var(--m-t1); font-family: var(--sans); }
+html.mercury select option { color: var(--m-t1); }
+html.mercury select option:hover, html.mercury select option:focus-visible { background: var(--m-raise); }
+html.mercury select option:checked { background: rgba(255, 255, 255, .06); }
+html.mercury select option::checkmark { border-color: var(--m-t1); }
+/* 按住拖曳的那一列：灰白的毛玻璃 */
+html.mercury .sdrag::before { background: linear-gradient(180deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .06) 52%, rgba(255, 255, 255, .12)); }
+html.mercury :is(#sessp .s[data-id], #projs .p[data-id]):active { background: var(--m-raise); }
+
+/* Activity：時間等寬小字，工具那幾行等寬、淡 */
+html.mercury #feed { padding: 0; filter: grayscale(1); }
+html.mercury #feedList { padding: 4px 16px 10px 16px; }
+html.mercury .ev { grid-template-columns: 42px 16px 1fr; gap: 8px; padding: 8px 0; border-top-color: rgba(255, 255, 255, .06); font-size: 14px; line-height: 1.6; }
+html.mercury .ev:first-child { border-top: 0; }
+html.mercury .ev .t { font: 400 11px/21px var(--mono); letter-spacing: 0; color: var(--m-t3); padding-top: 0; }
+html.mercury .ev .x, html.mercury .ev.user .x { color: var(--m-t1); }
+html.mercury .ev.tool .x { font: 400 12px/1.55 var(--mono); color: var(--m-t3); }
+html.mercury .ev.error .x { color: #d0d0d0; }
+
+/* Devices：顯示卡分級顏色照原本（綠黃橘紅），格子不發光 */
+html.mercury #gpu .bd { padding: 4px 12px 8px; }
+html.mercury .gh { grid-template-columns: 76px 1fr; gap: 12px; padding: 8px 4px; border-top-color: rgba(255, 255, 255, .06); }
+html.mercury .gh .nm { font: 500 13px/1.3 var(--mono); letter-spacing: 0; color: var(--m-t1); }
+html.mercury .gh .nm small { font: 400 11px/1.3 var(--sans); letter-spacing: 0; color: var(--m-t3); margin-top: 2px; }
+html.mercury .gh.off .nm { color: var(--m-t3); }
+html.mercury .gh .msg { font: 400 12px var(--sans); letter-spacing: 0; color: var(--m-t3); }
+html.mercury .gc { border-radius: 8px; border-color: rgba(255, 255, 255, .08); background: var(--m-raise); }
+html.mercury .gc.busy { box-shadow: none; }
+html.mercury .gc .ln { font: 500 11px/1 var(--mono); }
+
+/* ---- 狀態列 ---- */
+html.mercury #mcbar { display: flex; position: fixed; z-index: 30; left: 0; right: 0; top: 0; height: var(--mh); box-sizing: border-box; padding: 0 24px; align-items: center; gap: clamp(18px, 1.7vw, 32px); background: var(--m-deep); border-bottom: 1px solid var(--line); }
+#mcbar .t { flex: none; display: flex; align-items: center; min-width: 0; margin-right: 4px; }
+#mcbar .t b { font: 600 16px/1 var(--sans); letter-spacing: 0; color: var(--m-t1); white-space: nowrap; }
+#mcbar .t i, #mcbar .ln { display: none; }
+#mcbar .s { flex: none; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#mcbar .s i { font: 400 11px/14px var(--sans); font-style: normal; letter-spacing: 0; color: var(--m-t3); white-space: nowrap; }
+#mcbar .s b { font: 500 14px/20px var(--mono); color: var(--m-t1); letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#mcbar .s[data-k="brain"] b { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1500px) { #mcbar .s[data-k="nodes"] { display: none; } }
+@media (max-width: 1180px) { #mcbar .s[data-k="brain"] { display: none; } }
+
+/* 時間、齒輪、全螢幕、板手：收進狀態列右邊 */
+html.mercury #clock { z-index: 31; left: auto; top: 10px; right: 116px; text-align: right; display: flex; flex-direction: column-reverse; gap: 2px; }
+html.mercury:has(#wrenchBtn:not([hidden])) #clock { right: 160px; }
+html.mercury #clock .time { font: 500 14px/20px var(--mono); letter-spacing: 0; color: var(--m-t1); }
+html.mercury #clock .time small { font-size: 14px; font-weight: 500; color: var(--m-t3); opacity: 1; margin-left: 0; }
+html.mercury #clock .date { font: 400 11px/14px var(--sans); letter-spacing: 0; color: var(--m-t3); opacity: 1; margin: 0; padding: 0; }
+html.mercury #dock { top: 10px; bottom: auto; right: 24px; flex-direction: row; gap: 8px; }
+html.mercury #dock button { width: 36px; height: 36px; border-radius: 12px; background-color: transparent; background-image: none; border-color: transparent; box-shadow: none; color: var(--m-t2); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.mercury #dock button:hover, html.mercury #dock button.on { background-color: var(--m-raise); background-image: var(--p-face); border-color: transparent; box-shadow: var(--p-raised); color: var(--m-t1); translate: none; }
+html.mercury #setp { top: calc(var(--mh) + 8px); bottom: auto; right: var(--mm); }
+
+/* ---- 位置（主人用「版面」拖過就照主人的，存在 mercury 自己那一份） ---- */
+html.mercury #mcviz { display: block; position: fixed; pointer-events: none; box-sizing: border-box; left: var(--sl); top: var(--ct); width: var(--sw); height: var(--sh);
+  border: 1px solid var(--line); border-radius: 12px; background: radial-gradient(rgba(255, 255, 255, .055) 1px, transparent 1.5px) 0 0 / 16px 16px; }
+html.mercury :is(#sessp, #feed, #left, #projs, #lastp, #news, #cal, #todo, #stocks, #gpu) { right: auto; bottom: auto; max-height: none; min-height: 0; }
+html.mercury #sessp { left: var(--mm); top: var(--ct); width: var(--lw); height: calc(var(--sh) * .5 - var(--mg) / 2); }
+/* 左欄由上到下：Sessions、Projects、Last task（有音樂時最下面再多一條音樂，上面兩框各自縮一點） */
+html.mercury #projs { left: var(--mm); top: calc(var(--ct) + var(--sh) * .5 + var(--mg) / 2); width: var(--lw); height: calc(var(--ch) - var(--sh) * .5 - var(--mg) * 1.5 - var(--th)); }
+html.mercury:has(#nowp:not([hidden])) #projs { height: calc(var(--sh) * .5 - var(--mg) * 1.5 - var(--th)); }
+html.mercury #lastp { display: flex; left: var(--mm); top: calc(100vh - var(--mm) - var(--th)); width: var(--lw); height: var(--th); }
+html.mercury:has(#nowp:not([hidden])) #lastp { top: calc(100vh - var(--mm) - var(--mcmd) - var(--mg) - var(--th)); }
+html.mercury #feed { left: calc(100vw - var(--mm) - var(--rw)); top: var(--ct); width: var(--rw); height: calc(var(--ch) - var(--dh) - var(--mg)); }
+html.mercury #gpu { left: calc(100vw - var(--mm) - var(--rw)); top: calc(100vh - var(--mm) - var(--dh)); width: var(--rw); height: var(--dh); }
+html.mercury #cmd { left: var(--sl); right: calc(var(--mm) + var(--rw) + var(--mg)); bottom: var(--mm); min-height: var(--mcmd); box-sizing: border-box; padding: 8px; gap: 8px; border-radius: 12px; align-items: center; }
+html.mercury #hud { --hudW: clamp(132px, 10.4vw, 200px); right: auto; left: calc(var(--sl) + var(--sw) - var(--hudW) - 44px); top: calc(var(--ct) + 40px); }
+
+/* ---- 輸入框 ---- */
+html.mercury #cmd input, html.mercury #cmd textarea { font: 14px var(--sans); padding: 8px 8px; }
+html.mercury #cmd > button { height: 40px; padding: 0 16px; font: 500 13px/1 var(--sans) !important; letter-spacing: 0 !important; }
+html.mercury #cmd.tall > button { height: 40px; }
+html.mercury #cmd > button:is([type=submit], #whoBtn) { text-transform: lowercase; }
+html.mercury #cmd > button:is([type=submit], #whoBtn)::first-letter { text-transform: uppercase; }
+html.mercury #cmd > button[type=submit] { font-weight: 600 !important; padding: 0 20px; }
+html.mercury #gestBtn { display: none !important; }   /* mercury 沒有手勢控制 */
+
+/* ---- 按鈕（浮起來的面在 polish.css，這裡只換成石墨灰） ---- */
+html.mercury :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp, #filebox, #cmd, .appr, .callcard, #asrList, #layHint) button:not(.orb, .bare, .go, [type=submit]),
+html.mercury .jp .hd button, html.mercury .swt, html.mercury #spWt { background-color: rgba(255, 255, 255, .045); border-color: rgba(255, 255, 255, .11); color: var(--m-t1); }
+html.mercury #cmd > button.tts.off { background-color: transparent; border-color: rgba(255, 255, 255, .09); color: var(--m-t3); }
+html.mercury :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp) :is(textarea, input[type=text], input[type=search], input[type=url], input[type=password], input:not([type]), select) { background-color: #0c0c0c; border-color: rgba(255, 255, 255, .1); color: var(--m-t1); }
+html.mercury #toolbar button { font: 12px/1.2 var(--sans) !important; border-color: rgba(255, 255, 255, .11) !important; background-color: rgba(255, 255, 255, .045) !important; }
+html.mercury #toolbar button.on { border-color: rgba(255, 255, 255, .55) !important; background-color: rgba(255, 255, 255, .14) !important; color: #fff !important; }
+html.mercury #toolbar button.on svg { stroke: #fff; }
+
+/* ---- 音樂：左下角一條，只有歌名、上一首／單曲循環／下一首、音量（沒有 CD、歌手、專輯） ---- */
+html.mercury #nowp, html.mercury #nowp.tall { left: var(--mm); top: calc(100vh - var(--mm) - var(--mcmd)); width: var(--lw); height: var(--mcmd); box-sizing: border-box;
+  display: flex !important; grid-template: none; align-items: center; gap: 8px; padding: 0 10px 0 16px !important; background: var(--m-card); }
+html.mercury #nowp[hidden] { display: none !important; }
+html.mercury #nowp :is(.cd, .a, .al, #nowpVolIcon, #nowpVolNum) { display: none !important; }
+html.mercury #nowp .meta { order: 1; flex: 1; min-width: 0; text-align: left !important; }
+html.mercury #nowp .meta .t { -webkit-line-clamp: 1 !important; font: 500 13px/1.3 var(--sans); letter-spacing: 0; color: var(--m-t1); }
+html.mercury #nowp .cdcol { order: 2; }
+html.mercury #nowp .ctl, html.mercury #nowp.short .ctl { flex-direction: row; gap: 2px; }
+html.mercury #nowp .ctl button, html.mercury #nowp.short .ctl button { width: 28px; height: 28px; border-radius: 8px; clip-path: none; background: transparent; color: var(--m-t2); filter: none !important; transition: background-color .16s cubic-bezier(.22, 1, .36, 1), color .16s cubic-bezier(.22, 1, .36, 1); }
+html.mercury #nowp .ctl button::before { display: none; }
+html.mercury #nowp .ctl button svg, html.mercury #nowp.short .ctl button svg { width: 15px; height: 15px; filter: none !important; }
+html.mercury #nowp .ctl button:hover { background: var(--m-raise); color: var(--m-t1); }
+html.mercury #nowp .ctl button.on { background: var(--m-t1); color: #0a0a0a; }
+html.mercury #nowp .vol, html.mercury #nowp.tall .vol { order: 3; flex-direction: row; align-self: center; width: auto; height: 28px; gap: 0; color: var(--m-t3); }
+html.mercury #nowp .vol input { writing-mode: horizontal-tb; direction: ltr; width: clamp(44px, 3.4vw, 64px); height: 16px; flex: none; --gd: 90deg; }
+
+/* ---- 圓環：細線的儀表，中間寫名字；照樣轉；不發光（離線維持紅色） ---- */
+html.mercury:not(.mc-off) #hud { --hud: #ededed; }
+html.mercury.rbk:not(.mc-off) #hud { --hud: #e4def8; }
+html.mercury #hud #hudBtn, html.mercury #hud .wave, html.mercury #hudUse .bar { filter: none !important; }
+html.mercury #hud .spin .ring { stroke-width: 1.6px !important; }               /* 原本粗的那幾圈改成細線 */
+html.mercury #hud .spin.fast .ring { stroke-width: 2px !important; }
+html.mercury #hud .mark, html.mercury #hudBtn > circle[fill^="url"] { display: none; }
+html.mercury #hudBtn > circle.ring[r="89"] { stroke-width: 2.5px !important; stroke-opacity: .38 !important; }   /* 最外面那圈刻度：細一點、淡一點 */
+html.mercury #hud .back { fill: var(--m-card); stroke: rgba(255, 255, 255, .12); stroke-width: 1; }
+html.mercury #hud .core { fill: var(--m-t1); font: 500 11px var(--sans); letter-spacing: 0; }
+html.mercury #hud .hint { fill: var(--m-t3); font: 400 6.4px var(--sans); letter-spacing: .02em; text-transform: lowercase; }
+html.mercury #hudUse #useWk { stroke: #ededed !important; }                     /* 外圈兩條用量：外白內灰，不用綠黃橘紅 */
+html.mercury #hudUse #use5h { stroke: #8f8f94 !important; }
+html.mercury #hudUse .trk { stroke: rgba(255, 255, 255, .1); }
+html.mercury #status { display: inline-block; margin-top: 16px; padding-left: 16px; font: 500 13px/20px var(--sans); letter-spacing: 0; text-transform: lowercase; color: var(--m-t1);
+  background: radial-gradient(circle at 4px 50%, var(--hud) 0 3.5px, transparent 4px) no-repeat; }
+html.mercury #status::first-letter { text-transform: uppercase; }
+html.mercury #status::before { display: none; }
+html.mercury #detail { margin-top: 2px; font: 400 12px/16px var(--sans); color: var(--m-t3); }
+/* 圓環的扇形選單：黑白，只留選大腦那一瓣（哪幾瓣在 index.html 的 hudMenu render 決定） */
+html.mercury #hudMenu .sec { --c: #ededed !important; }
+html.mercury.rbk #hudMenu .sec { --c: #e4def8 !important; }
+html.mercury #hudMenu .sec .bg { fill: rgba(14, 14, 14, .96); }
+html.mercury #hudMenu .sec:hover .bg { fill: #262626; filter: none; }
+html.mercury #hudMenu .sec:active .bg { fill: #333333; }
+html.mercury #hudMenu .nm { fill: #a1a1a6; }
+
+/* ---- 跳出的視窗、選單、卡片：不透明的卡片底、半像素的邊、沒有顏色的陰影 ---- */
+html.mercury :is(#setp, :is(#scp,.scp), :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp, #filebox, #slash, #modelMenu, .callcard, #useTip, #filetoast, #layHint) {
+  background: #141414 !important; border: 1px solid rgba(255, 255, 255, .1) !important; corner-shape: round; filter: saturate(.3); }
+html.mercury:root:root :is(#setp, :is(#scp,.scp), :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp, #filebox, #slash, #modelMenu, .callcard, #useTip, #filetoast, #layHint) { box-shadow: var(--p-win) !important; }
+html.mercury :is(:is(#scp,.scp) .mdp, :is(#scp,.scp) .skp) { background: #181818 !important; border: 1px solid rgba(255, 255, 255, .12) !important; border-radius: 12px; box-shadow: var(--p-win) !important; }
+html.mercury :is(#setp, :is(#scp,.scp), :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd, html.mercury #filebox .fhd { font-family: var(--sans); font-weight: 500; letter-spacing: 0; color: var(--m-t1); border-bottom-color: var(--line); }
+html.mercury :is(#setp, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd > span:first-child { display: inline-block; text-transform: lowercase; }
+html.mercury :is(#setp, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd > span:first-child::first-letter { text-transform: uppercase; }
+html.mercury :is(#scp,.scp) .m.you, html.mercury :is(#scp,.scp) .m.jarvis, html.mercury :is(#scp,.scp) .m.peer { border-radius: 12px 12px 4px 12px; background: var(--m-raise); }
+html.mercury :is(#scp,.scp) .m.jarvis, html.mercury :is(#scp,.scp) .m.peer { background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+html.mercury :is(#scp,.scp) canvas { filter: grayscale(1) brightness(1.25); }   /* session 視窗的語音小球 */
+html.mercury .appr { filter: saturate(.75); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .6), 0 16px 36px -12px rgba(0, 0, 0, .75) !important; }   /* 決策卡片：維持深紅（主人要的），只壓淡一點 */
+html.mercury ::selection { background: rgba(255, 255, 255, .26); }
+html.mercury * { scrollbar-color: rgba(255, 255, 255, .2) transparent; }
+
+/* 不是神經網的時候（粒子／節點圖）：整張圖移到舞台中間 */
+html.mercury:not(.webmode) :is(#graph, #entity, #entityBg) { transform: translate(calc((var(--lw) - var(--rw)) / 2), calc(var(--ct) + var(--sh) / 2 - 50vh)); }
+
+/* ---- 視窗比較窄（筆電）：兩邊的欄和圓環縮小 ---- */
+@media (max-width: 1500px) {
+  html.mercury { --lw: clamp(232px, 18vw, 280px); --rw: clamp(270px, 21vw, 320px); --dh: clamp(230px, 36vh, 360px); --th: clamp(170px, 26vh, 260px); }
+  html.mercury #hud { --hudW: clamp(110px, 9.6vw, 150px); left: calc(var(--sl) + var(--sw) - var(--hudW) - 28px); top: calc(var(--ct) + 28px); }
+  html.mercury .gh { grid-template-columns: 64px 1fr; gap: 8px; }
+}
+/* ---- 玻璃（主人 2026-12-23）：框和視窗半透明、後面糊掉、上緣一條亮邊。只有框、視窗、拖著走的東西有模糊，其他維持不模糊 ---- */
+html.mercury { --g-pan: linear-gradient(180deg, rgba(255, 255, 255, .055), rgba(255, 255, 255, 0) 34%), rgba(22, 22, 22, .24);
+  --g-win: linear-gradient(180deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, 0) 120px), rgba(18, 18, 18, .17); --g-blur: blur(4px) saturate(1.3) brightness(.74); }
+html.mercury :is(.panel, .jp) { background: var(--g-pan); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09); }
+html.mercury :is(#sessp, #projs, #lastp) { background: var(--g-pan); }
+html.mercury :is(#setp, :is(#scp,.scp), :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp, #filebox, .callcard) { background: var(--g-win) !important; -webkit-backdrop-filter: var(--g-blur) !important; backdrop-filter: var(--g-blur) !important; }
+html.mercury body .lifted { -webkit-backdrop-filter: blur(7px) saturate(1.3) brightness(1.12) !important; backdrop-filter: blur(7px) saturate(1.3) brightness(1.12) !important; }
+html.mercury body .jp:has(.sdrag) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* 狀態小標籤：第一個字母大寫（Working、Done） */
+html.mercury :is(#sessp .st, #projs .pst, :is(#scp,.scp) .whd .st, :is(#prjp,.prjp) .r .st)::first-letter { text-transform: uppercase; }
+html.mercury :is(#prjp,.prjp) .r .st { text-transform: lowercase; }
+html.mercury :is(#mcbar b, #lastList, #gpuList, #spN, #gpuCount) { font-variant-numeric: tabular-nums; }
+html.mercury #gpuList :is(.st, .msg, small) { letter-spacing: 0; }
+html.mercury body > div[style*="position:fixed"][style*="z-index:9999"] { background: #141414 !important; border-color: rgba(255, 255, 255, .12) !important; color: var(--text) !important; filter: saturate(.3); }

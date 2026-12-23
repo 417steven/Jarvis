@@ -40,12 +40,17 @@ SECRET = [(re.compile(p, re.I), what) for p, what in (
 )]
 
 # ---------- 這一回合的狀態（大腦一次只跑一個回合）----------
-_turn = {"owner": False, "external": False, "voice": False}
+_turn = {"owner": False, "external": False, "voice": False, "used": []}  # used：這回合用到的 skill（時間分佈那一框要顯示）
 _bg: set[asyncio.Task] = set()
 
 
 def begin_turn(role: str, external: bool = False) -> None:
-    _turn.update(owner=role in ("user", "voice"), external=external, voice=role == "voice")
+    _turn.update(owner=role in ("user", "voice"), external=external, voice=role == "voice", used=[])
+
+
+def turn_used() -> list[str]:
+    """這回合用到的 skill：每次都套用的，加上這句話對到的、手動叫的、中途讀的。"""
+    return list(dict.fromkeys([s["name"] for s in all_skills() if s["always"]] + _turn["used"]))
 
 
 def note_external() -> None:
@@ -113,6 +118,7 @@ def _stats() -> dict:
 
 
 def _used(name: str) -> None:
+    _turn["used"].append(name)
     d = _stats()
     e = d.setdefault(name, {"n": 0})
     e.update(n=e.get("n", 0) + 1, last=time.strftime("%Y-%m-%d"))
@@ -314,8 +320,8 @@ def match(text: str) -> list[tuple[bool, dict]]:
     return [(strong, s) for strong, _, s in got]
 
 
-RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start", "report", "path", "paths", "update", "windows", "window",
-            "settings", "connect", "3d", "particles", "grid", "fullscreen", "glow", "labels", "center", "layout", "check", "reload"}  # 桌面版介面的指令
+RESERVED = {"usage", "compact", "reset", "app", "memory", "cancel", "model", "snake", "skills", "start", "report", "path", "paths", "update", "windows", "window", "mcp",
+            "settings", "connect", "3d", "particles", "neural", "mercury", "grid", "fullscreen", "glow", "labels", "center", "layout", "check", "reload"}  # 桌面版介面的指令
 
 
 def slash(text: str) -> tuple[str, str]:

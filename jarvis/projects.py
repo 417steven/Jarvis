@@ -241,6 +241,14 @@ def panel(board: list[dict], trees: list[dict]) -> dict:
     return {"items": list(by_id.values()), "other": other, "custom": bool(d["order"]), "level": ponytail.level()}
 
 
+def session_hosts(pid: str) -> dict[str, str]:
+    """這個專案的每個 session（開著的和以前的）在哪一台：{session id: 主機}。"""
+    from . import session_alerts, worktrees
+
+    x = next((i for i in panel(session_alerts.board(), worktrees.latest())["items"] if i["id"] == pid), None)
+    return {s["id"]: s["host"] or "" for s in x["sessions"]} if x else {}
+
+
 def burn() -> dict:
     """每個專案和 session 燒了多少（給大腦看的精簡版）。單位：百萬 token。"""
     from . import session_alerts

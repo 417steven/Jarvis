@@ -47,9 +47,10 @@ vec3 curl(vec3 p){
   vec3 x0=P(p-vec3(e,0,0)), x1=P(p+vec3(e,0,0)), y0=P(p-vec3(0,e,0)), y1=P(p+vec3(0,e,0)), z0=P(p-vec3(0,0,e)), z1=P(p+vec3(0,0,e));
   return vec3((y1.z-y0.z)-(z1.y-z0.y), (z1.x-z0.x)-(x1.z-x0.z), (x1.y-x0.y)-(y1.x-y0.x))/(2.0*e);
 }
+vec3 gpsi(vec3 q){ const float e=0.08; return vec3(snoise(q+vec3(e,0,0))-snoise(q-vec3(e,0,0)), snoise(q+vec3(0,e,0))-snoise(q-vec3(0,e,0)), snoise(q+vec3(0,0,e))-snoise(q-vec3(0,0,e)))/(2.0*e); }
 float hs(float n){ return fract(sin(n)*43758.5453); }
 vec3 rdir(float s){ float u=hs(s)*2.0-1.0, a=hs(s*1.37+4.1)*6.2831853, r=sqrt(max(0.0,1.0-u*u)); return vec3(r*cos(a),u,r*sin(a)); }
-float blobR(vec3 n){ return 0.48 + 0.085*snoise(n*1.5+vec3(0.0,uT*0.12,uT*0.09)) + 0.035*snoise(n*3.1-uT*0.2); }
+float blobR(vec3 n){ return 0.475 + 0.040*snoise(n*1.3+vec3(0.0,uT*0.10,uT*0.08)) + 0.014*snoise(n*2.9-uT*0.18); }   // 主人要求（2026-12-22）：外型接近正球，只留一點起伏
 void main(){
   vec3 p = aPos.xyz;
   float life = aPos.w - uDt*(0.035+0.07*aSeed.x)*(0.7+uE*2.6);
@@ -72,11 +73,16 @@ void main(){
   // 平靜：拉回會呼吸的表面；激動：只在超出外殼時拉回來，其餘讓它順著流場走
   // 打底（三成）：幾乎不跟流場走、均勻散在整團裡，流場掃空的地方才不會太疏
   float fill = step(hs(aSeed.y*71.3+aSeed.w*19.1), 0.3) * (1.0 - 0.6*uE);
-  float idleT = blobR(n)*mix(0.8+0.2*aSeed.y, 0.25+0.8*sqrt(aSeed.x), fill);
-  vec3 pull = n*(idleT-r)*2.6*(1.0-uE) + n*(min(0.0, 0.64-r)*3.0 + (0.46-r)*0.18)*uE;
-  vec3 v = curl(p*mix(1.05,0.95,uE) + vec3(uT*0.04, uT*0.06, -uT*0.03));
+  float idleT = blobR(n)*mix(0.87+0.13*aSeed.y, 0.25+0.8*sqrt(aSeed.x), fill);
+  vec3 pull = n*(idleT-r)*3.2*(1.0-uE) + n*(min(0.0, 0.58-r)*3.6 + (0.47-r)*0.34)*uE;   // 激動時光帶也留在球的附近，不往外炸開
+  // 平靜：沿著球面流（流函數 n×∇ψ：只在球面上繞，而且不會把粒子擠成一條一條），像大氣繞著球轉。
+  // 激動（在想、在做）：換回 3D 的 curl 流場，才拉得出光帶；往裡往外的分量拿掉一半，光帶還是繞著球
+  vec3 vc = curl(p*mix(1.05,0.95,uE) + vec3(uT*0.04, uT*0.06, -uT*0.03)); vc -= n*dot(vc,n)*0.45;
+  vec3 vf = cross(n, gpsi(n*1.7 + vec3(uT*0.03, -uT*0.02, uT*0.025))) * 1.25;
+  vec3 v = mix(vf, vc, smoothstep(0.12, 0.5, uE));
   v += uE*1.1*cross(vec3(0.0,1.0,0.25), p);   // 整體帶一點旋轉，光帶會被拉長、捲起來
-  p += (v*mix(0.045,0.11,uE)*(1.0-0.85*fill) + pull) * uDt;
+  vec3 spin = cross(vec3(0.0,1.0,0.0), p) * (0.045 + 0.04*sin(n.y*3.4 + uT*0.05)) * (1.0-uE);   // 平靜時整顆慢慢自轉，緯度不同速度稍微不同（像行星的雲帶）
+  p += (v*mix(0.045,0.11,uE)*(1.0-0.85*fill) + pull + spin) * uDt;
   vPos = vec4(p, life);
 }`;
   const UPD_FS = `#version 300 es
@@ -137,6 +143,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     bg = document.createElement("canvas"); bg.id = "entityBg";
     cv = document.createElement("canvas"); cv.id = "entity";
     for (const c of [bg, cv]) { Object.assign(c.style, { position: "fixed", inset: "0", width: "100%", height: "100%", pointerEvents: "none", display: "none" }); graph.before(c); }
+    { const go = document.getElementById("gridOv"); if (go) bg.after(go); }   // 網格當背景：畫在星空上面、粒子球後面
     bctx = bg.getContext("2d");
     gl = cv.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false });
     if (!gl) throw new Error("沒有 WebGL2");
@@ -162,13 +169,50 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
   function resize() {
     const d = Math.min(2, devicePixelRatio || 1);
     for (const c of [bg, cv]) { c.width = Math.round(innerWidth * d); c.height = Math.round(innerHeight * d); }
-    // 星星畫一次存起來
+    // 星空畫一次存起來：淡淡的星雲、一條斜的銀河、亮度差很多的星星（大部分很暗，少數很亮、帶光暈）
     starImg = document.createElement("canvas"); starImg.width = bg.width; starImg.height = bg.height;
-    const s = starImg.getContext("2d");
-    for (let i = 0; i < (innerWidth * innerHeight) / 2600; i++) {
-      const b = Math.random(); s.fillStyle = `rgba(${200 + b * 55},${215 + b * 40},255,${0.15 + b * 0.55})`;
-      const r = (b > 0.93 ? 1.6 : 0.8) * d; s.fillRect(Math.random() * starImg.width, Math.random() * starImg.height, r, r);
+    const s = starImg.getContext("2d"), W = bg.width, H = bg.height, far = Math.hypot(W, H);
+    const ang = -0.5 + Math.random() * 0.35, ca = Math.cos(ang), sa = Math.sin(ang), n = (innerWidth * innerHeight) / 2600;
+    twk = [];
+    for (let i = 0; i < n; i++) {
+      let x = Math.random() * W, y = Math.random() * H;
+      if (i % 3 === 0) { const u = (Math.random() - 0.5) * 1.2 * far, v = (Math.random() + Math.random() + Math.random() - 1.5) * 0.13 * H; x = W / 2 + u * ca - v * sa; y = H / 2 + u * sa + v * ca; }   // 銀河帶
+      const b = Math.pow(Math.random(), 3.4), tc = Math.random(), col = tc < 0.6 ? "205,220,255" : tc < 0.86 ? "255,250,240" : "255,214,170";
+      const r = (0.32 + b * 0.95) * d, al = 0.14 + b * 0.82;
+      if (b > 0.6) { const g = s.createRadialGradient(x, y, 0, x, y, r * 4.5); g.addColorStop(0, `rgba(${col},${al * 0.26})`); g.addColorStop(1, `rgba(${col},0)`); s.fillStyle = g; s.fillRect(x - r * 5, y - r * 5, r * 10, r * 10); }
+      s.fillStyle = `rgba(${col},${al})`; s.beginPath(); s.arc(x, y, r, 0, 6.2832); s.fill();
+      if (b > 0.12 && twk.length < 70) twk.push({ x, y, r: r * 1.2, col, al, at: Math.random() * 16, len: 0 });   // at = 下一次什麼時候閃（秒）
     }
+  }
+  // 會閃的星星和流星：每一格畫在星空上面（粒子的下面）。星星各自不定時慢慢閃一下。流星不定時出現，4～18 秒一顆，偶爾兩顆
+  let twk = [], met = [], metAt = performance.now() + 2500 + Math.random() * 3500;
+  E.meteor = () => {
+    const W = bg.width, H = bg.height, d = Math.min(2, devicePixelRatio || 1), left = Math.random() < 0.5, a = (0.3 + Math.random() * 0.5) * (left ? 1 : -1);
+    const dir = left ? [Math.cos(a), Math.sin(Math.abs(a))] : [-Math.cos(a), Math.sin(Math.abs(a))];
+    met.push({ x: W * (left ? Math.random() * 0.6 : 0.4 + Math.random() * 0.6), y: H * Math.random() * 0.45, dx: dir[0], dy: dir[1], v: (850 + Math.random() * 800) * d, len: (130 + Math.random() * 210) * d, life: 0.55 + Math.random() * 0.55, t: 0, w: (1.1 + Math.random() * 1.1) * d });
+  };
+  function sky(now, t, dt) {
+    // 閃爍：不是全部一起一直閃。每顆星各自隨機等 5～30 秒，才慢慢亮起來再暗下去一次（一次 2.5～6 秒）
+    for (const k of twk) {
+      if (t < k.at) continue;
+      if (!k.len) k.len = 2.5 + Math.random() * 3.5;
+      const u = (t - k.at) / k.len;
+      if (u >= 1) { k.at = t + 5 + Math.random() * 25; k.len = 0; continue; }
+      const w = Math.sin(Math.PI * u), a = Math.min(1, k.al * 0.5 + 0.45) * w * w;
+      bctx.fillStyle = `rgba(${k.col},${a})`; bctx.beginPath(); bctx.arc(k.x, k.y, k.r * (1 + 0.5 * w), 0, 6.2832); bctx.fill();
+      const g = bctx.createRadialGradient(k.x, k.y, 0, k.x, k.y, k.r * 5); g.addColorStop(0, `rgba(${k.col},${a * 0.3})`); g.addColorStop(1, `rgba(${k.col},0)`); bctx.fillStyle = g; bctx.fillRect(k.x - k.r * 5, k.y - k.r * 5, k.r * 10, k.r * 10);
+    }
+    if (now > metAt) { metAt = now + 4000 + Math.random() * 14000; E.meteor(); if (Math.random() < 0.14) setTimeout(E.meteor, 180 + Math.random() * 500); }
+    if (!met.length) return;
+    bctx.lineCap = "round";
+    met = met.filter((m) => {
+      m.t += dt; if (m.t >= m.life) return false;
+      const k = m.t / m.life, a = Math.pow(Math.sin(Math.PI * k), 0.7), hx = m.x + m.dx * m.v * m.t, hy = m.y + m.dy * m.v * m.t, L = m.len * Math.min(1, m.t / 0.16), tx = hx - m.dx * L, ty = hy - m.dy * L;
+      const g = bctx.createLinearGradient(tx, ty, hx, hy); g.addColorStop(0, "rgba(190,215,255,0)"); g.addColorStop(0.75, `rgba(215,230,255,${0.5 * a})`); g.addColorStop(1, `rgba(255,255,255,${0.95 * a})`);
+      bctx.strokeStyle = g; bctx.lineWidth = m.w; bctx.beginPath(); bctx.moveTo(tx, ty); bctx.lineTo(hx, hy); bctx.stroke();
+      const h = bctx.createRadialGradient(hx, hy, 0, hx, hy, m.w * 5); h.addColorStop(0, `rgba(255,255,255,${0.75 * a})`); h.addColorStop(1, "rgba(200,220,255,0)"); bctx.fillStyle = h; bctx.fillRect(hx - m.w * 5, hy - m.w * 5, m.w * 10, m.w * 10);
+      return true;
+    });
   }
 
   // 縮小版的粒子團（session 對話視窗的語音按鈕）：跟主畫面同一套流場和配色，只有粒子、沒有網路。
@@ -248,7 +292,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
   // 粒子會被流場帶著跑，用公式猜不準（實測相關只有 0.3），所以直接量。用 fence 等 GPU 好了才讀，不會卡畫面 ----
   const SN = 4000, DN = 72, DIR = [], dev = new Float32Array(DN), hit = new Float32Array(SN * 4);
   for (let i = 0; i < DN; i++) { const y = 1 - 2 * (i + 0.5) / DN, a = i * 2.399963, q = Math.sqrt(1 - y * y); DIR.push([q * Math.cos(a), y, q * Math.sin(a)]); }
-  const SIZE0 = 0.437;   // 平靜時的平均大小
+  const SIZE0 = 0.441;   // 平靜時的平均大小（改流場後重量過：0.4415）
   const FOLLOW = 2.3;    // 節點跟著外型動的倍率：1 = 跟粒子表面一樣多
   let rb = null, fence = null, askAt = 0, gotAt = 0, wantShape = 0, grow = 0;
   E.shapeStep = (now) => {
@@ -265,7 +309,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
       let m = 0; for (let d = 0; d < DN; d++) { v[d] = w[d] ? Math.pow(v[d] / w[d], 0.25) : SIZE0; m += v[d] / DN; }
       const a = gotAt ? 1 - Math.exp(-(now - gotAt) / 220) : 1; gotAt = now;
       for (let d = 0; d < DN; d++) dev[d] += (v[d] / m - 1 - dev[d]) * a;
-      grow += (Math.max(-0.12, Math.min(0.2, m / SIZE0 - 1)) - grow) * a;
+      E._m = m; grow += (Math.max(-0.12, Math.min(0.2, m / SIZE0 - 1)) - grow) * a;
       return;
     }
     if (now - wantShape > 500 || now - askAt < 80) return;   // 沒有網路要帶（手機版、2D）就不用量
@@ -288,6 +332,7 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
   E._devAt = devAt;
   function geom() {   // 中心（螢幕座標）、半徑（圖的單位）、縮放、旋轉矩陣
     if (CFG.geom) return CFG.geom();
+    if (E.view && E.mode === "web") { const v = typeof E.view === "function" ? E.view() : E.view; if (v) return { cx: v.cx, cy: v.cy, z: 1, R: v.R, M: null }; }   // mercury 模式：球的位置和大小由版面決定，不跟節點圖
     let cx = innerWidth / 2, cy = innerHeight / 2, z = 1, R = netR, M = null;
     try {
       const core = nodeById("jarvis");
@@ -335,16 +380,24 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     if (!M) { yaw += dt * 0.06; const c = Math.cos(yaw), s = Math.sin(yaw); M = [[c, 0, s], [0, 1, 0], [-s, 0, c]]; }
     rbkMix += ((document.documentElement.classList.contains("rbk") ? 1 : 0) - rbkMix) * Math.min(1, dt * 4);   // Rebekah 模式：橘的那一半慢慢變淡紫
     const mx = (a, b) => Math.round(a + (b - a) * rbkMix);
-    // 背景：深藍、星星、中心一點光
-    bctx.fillStyle = "#04060d"; bctx.fillRect(0, 0, bg.width, bg.height);
-    if (starImg) bctx.drawImage(starImg, 0, 0);
+    // mercury：神經網不轉；訊號一直在神經元之間傳，所以一直畫，只是每秒最多 30 張（web.js 的 still）
+    const wq = E.merc && E.mode === "web" ? E._webI : null;
+    let talk = E.voice > 0.04; try { if (typeof speakingNow !== "undefined" && speakingNow) talk = true; } catch {}   // Jarvis 在講話
+    if (wq && wq.still && wq.still({ g, d, e: E.energy, v: E.voice, talk, rbk: rbkMix, W: cv.width, H: cv.height, now })) return;
+    if (!wq && E._webI) E._webI.dirty = true;
+    // 背景：純黑、星星、中心一點光
+    bctx.fillStyle = E.merc ? "#0a0a0a" : "#000"; bctx.fillRect(0, 0, bg.width, bg.height);
+    if (!E.merc) { if (starImg) bctx.drawImage(starImg, 0, 0); sky(now, t, dt); }   // mercury 模式：純黑底，沒有星空和流星
     const rp = g.R * g.z * d, gr = bctx.createRadialGradient(g.cx * d, g.cy * d, 0, g.cx * d, g.cy * d, rp * 1.25);
     gr.addColorStop(0, `rgba(${mx(255, 170)},${mx(150, 125)},${mx(50, 255)},${0.07 + 0.06 * E.energy + 0.06 * E.voice})`); gr.addColorStop(0.5, `rgba(${mx(255, 130)},${mx(110, 80)},${mx(20, 255)},${0.025 + 0.03 * E.energy})`); gr.addColorStop(1, "rgba(0,0,0,0)");
-    bctx.fillStyle = gr; bctx.fillRect(0, 0, bg.width, bg.height);
-    // 粒子
+    let web = null;
+    if (E.mode === "web" && E._web) { try { web = E._webI || (E._webI = E._web(gl, prog)); } catch (x) { console.error("web", x); E._web = null; E.mode = ""; document.documentElement.classList.remove("webmode"); } }   // 開不起來就回到粒子，不要每一格都再試
+    if (!web) { bctx.fillStyle = gr; bctx.fillRect(0, 0, bg.width, bg.height); }
     gl.viewport(0, 0, cv.width, cv.height);
-    step(t, dt);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (web) { web.draw({ g, M, t, dt, d, bctx, W: cv.width, H: cv.height, rbk: rbkMix, e: E.energy, v: E.voice, merc: !!E.merc, talk }); return; }
+    // 粒子
+    step(t, dt);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);   // 蓋上去而不是相加：橘加紫會變粉白
     gl.useProgram(pR.p);
     gl.uniformMatrix3fv(pR.u.uM, false, [...M[0], ...M[1], ...M[2]]);
@@ -380,15 +433,15 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     const st = document.createElement("style");
     st.textContent = `#sysck{position:fixed;z-index:25;width:230px;font:11px/1.55 var(--mono, monospace);color:#cfe9ef;pointer-events:none;opacity:0;transition:opacity .3s;
       transform-origin:0 0;user-select:none;touch-action:none}
-      #sysck.on{opacity:1;pointer-events:auto;cursor:move}#sysck.adj{outline:1px dashed rgba(var(--ac),.45);outline-offset:6px}#sysck h4{margin:0 0 1px;font:700 12px var(--scifi, monospace);letter-spacing:.18em;color:var(--hot);text-shadow:0 0 8px rgba(var(--ac),.6)}
+      #sysck.on{opacity:1;pointer-events:auto;cursor:default}#sysck.adj{outline:1px dashed rgba(var(--ac),.45);outline-offset:6px}#sysck h4{margin:0 0 1px;font:700 12px var(--scifi, monospace);letter-spacing:.18em;color:var(--hot);text-shadow:0 0 8px rgba(var(--ac),.6)}
       #sysck .sub{color:#7f98a6;margin-bottom:6px}
-      #sysck .it{display:flex;gap:7px;opacity:0;transform:translateX(-10px);filter:blur(3px);transition:opacity .35s,transform .35s,filter .35s;white-space:nowrap;overflow:hidden}
+      #sysck .it{display:flex;gap:8px;opacity:0;transform:translateX(-10px);filter:blur(3px);transition:opacity .35s,transform .35s,filter .35s;white-space:nowrap;overflow:hidden}
       #sysck .it.in{opacity:1;transform:none;filter:none}#sysck .ic{width:12px;text-align:center;font-weight:700}
       #sysck .ok .ic{color:#5fe3d2}#sysck .warn .ic{color:#f5c04a}#sysck .fail .ic{color:#ff5c5c}#sysck .skip{opacity:.45!important}
       #sysck .dt{color:#7f98a6;overflow:hidden;text-overflow:ellipsis}
       #sysCap{position:fixed;z-index:25;transform:translate(-50%,0);font-weight:700;font-family:var(--scifi, monospace);letter-spacing:.2em;color:var(--ac2);white-space:nowrap;
       text-shadow:0 0 8px rgba(var(--acc),.9),0 0 22px rgba(var(--acb),.55);pointer-events:none;opacity:0;transition:opacity .6s;user-select:none;touch-action:none}
-      #sysCap.on{opacity:1;pointer-events:auto;cursor:move}#sysCap.adj{outline:1px dashed rgba(var(--ac),.5);outline-offset:6px}`;
+      #sysCap.on{opacity:1;pointer-events:auto;cursor:default}#sysCap.adj{outline:1px dashed rgba(var(--ac),.5);outline-offset:6px}`;
     document.head.append(st);
     const p = document.createElement("div"); p.id = "sysck"; document.body.append(p);
     const c = document.createElement("div"); c.id = "sysCap"; c.title = "拖曳＝調位置，滾輪＝調大小（會記住）"; document.body.append(c);
@@ -455,12 +508,12 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     let drag = null;
     el.addEventListener("pointerenter", () => { if (el.classList.contains("on")) { clearTimeout(capTimer); el.classList.add("adj"); } });
     el.addEventListener("pointerleave", () => { if (el.classList.contains("on") && !drag) capArm(el, 2200); });
-    el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); const r = el.getBoundingClientRect(); drag = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top }; });
+    el.addEventListener("pointerdown", (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); const r = el.getBoundingClientRect(); drag = { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top }; el.classList.add("lifted"); });
     el.addEventListener("pointermove", (e) => {
       if (!drag) return;
       cap.x = (e.clientX - drag.x) / innerWidth; cap.y = (e.clientY - drag.y) / innerHeight; capPlace(el);
     });
-    const end = () => { if (!drag) return; drag = null; localStorage.setItem(CAPK, JSON.stringify(cap)); };
+    const end = () => { el.classList.remove("lifted"); if (!drag) return; drag = null; localStorage.setItem(CAPK, JSON.stringify(cap)); };
     el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
     el.addEventListener("dblclick", () => { cap.x = cap.y = null; localStorage.setItem(CAPK, JSON.stringify(cap)); capPlace(el); });   // 雙擊＝回到圓環正下方
     el.addEventListener("wheel", (e) => { e.preventDefault(); cap.fs = Math.max(10, Math.min(48, cap.fs * (e.deltaY < 0 ? 1.08 : 1 / 1.08))); capPlace(el); localStorage.setItem(CAPK, JSON.stringify(cap)); }, { passive: false });
@@ -485,9 +538,9 @@ void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d,d); if (r > 0.25) dis
     const save = () => localStorage.setItem(LSTK, JSON.stringify(lst));
     box.addEventListener("pointerenter", () => { if (box.classList.contains("on") && lstDone) { clearTimeout(lstTimer); box.classList.add("adj"); } });
     box.addEventListener("pointerleave", () => { if (box.classList.contains("on") && lstDone && !drag) listArm(box, 2200); });
-    box.addEventListener("pointerdown", (e) => { e.preventDefault(); box.setPointerCapture(e.pointerId); const r = box.getBoundingClientRect(); drag = { x: e.clientX - r.left, y: e.clientY - r.top }; box.classList.add("adj"); });
+    box.addEventListener("pointerdown", (e) => { e.preventDefault(); box.setPointerCapture(e.pointerId); const r = box.getBoundingClientRect(); drag = { x: e.clientX - r.left, y: e.clientY - r.top }; box.classList.add("adj", "lifted"); });
     box.addEventListener("pointermove", (e) => { if (!drag) return; lst = Object.assign(lst || {}, { x: e.clientX - drag.x, y: e.clientY - drag.y }); listPlace(box); });
-    const end = () => { if (!drag) return; drag = null; save(); };
+    const end = () => { box.classList.remove("lifted"); if (!drag) return; drag = null; save(); };
     box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
     box.addEventListener("dblclick", () => { lst = null; localStorage.removeItem(LSTK); listPlace(box); });   // 雙擊＝回到預設
     box.addEventListener("wheel", (e) => {

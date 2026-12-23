@@ -7,13 +7,15 @@
 |---|---|
 | <img src="docs/screenshots/desktop-jarvis.jpg" alt="桌面版，Jarvis 模式"> | <img src="docs/screenshots/desktop-rebekah.jpg" alt="桌面版，Rebekah 模式"> |
 
+<p align="center"><img src="docs/screenshots/desktop-mercury.jpg" alt="桌面版，Mercury 模式" width="860"></p>
+
 <p align="center"><img src="docs/screenshots/mobile-jarvis.jpg" alt="手機版，Jarvis" width="230"> <img src="docs/screenshots/mobile-rebekah.jpg" alt="手機版，Rebekah" width="230"> <img src="docs/screenshots/mobile-sessions.jpg" alt="手機版 session 清單" width="230"></p>
 
 > 所有截圖都是假資料。
 
 - [能做什麼](#能做什麼)
 - [安裝教學](#安裝教學)：[準備](#步驟-1準備電腦) → [下載](#步驟-2下載和安裝) → [登入 Claude](#步驟-3登入-claude) → [設定](#步驟-4設定-env) → [啟動](#步驟-5啟動和打開介面) → [常駐](#步驟-6讓它一直跑) → [手機](#步驟-7在手機或別台電腦上用) → [Windows 程式](#步驟-8windows-桌面程式選配) → [其他服務](#步驟-9接上其他服務選配) → [常見問題](#常見問題)
-- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-設定排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版)
+- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-設定排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版) · [Mercury](#17-mercury-模式) · [MCP](#18-外部工具mcp)
 - [更新](#更新) · [目錄](#目錄) · [隱私](#隱私) · [注意](#注意)
 
 ## 能做什麼
@@ -22,11 +24,12 @@
 - **兩位助理**：Jarvis（Claude）和 Rebekah（Gemini，選配），各有自己的聲音
 - **行事曆、Gmail、待辦、提醒**：改行程、回信這類動作會先跳確認卡片
 - **遠端工作**：列出各台主機的 tmux、Claude Code session、GPU 使用；session 做完、問問題、等確認時通知你
-- **直接跟 session 對話**：點一下就跳出對話視窗，用打的或按住說話；可以換它的模型和 effort、選它要用的技能、請它回報進度，送錯了按 Esc 收回；也能新增 session、看 git worktree 的改動、照專案整理
+- **直接跟 session 對話**：點一下就跳出對話視窗（可以同時開好幾個），用打的或按住說話；可以換它的模型和 effort、選它要用的技能、請它回報進度，送錯了按 Esc 收回；也能新增 session、看 git worktree 的改動、照專案整理
 - **打電話給你**：免費的網路電話（SIP／Linphone），可以自訂「什麼事發生就打給我」和勿擾時段
 - **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增；也能同步給每台電腦的 Claude Code session 用
 - **長期記憶**：記住你的偏好、人和進行中的事，重開機後接續
-- **介面**：桌面版 `/ui`（可拖曳排版）、手機版 `/m`、Windows 桌面 App（全域按住說話、鏡頭手勢控制）
+- **外部工具（MCP）**：接上自己的 MCP server（http／sse），JARVIS 就能用它的工具，預設每次執行前都先問你
+- **介面**：桌面版 `/ui`（每個框直接拖曳、改大小）、黑白的操作台 Mercury 模式、手機版 `/m`、Windows 桌面 App（全域按住說話、鏡頭手勢控制）
 - 其他：Spotify、Google Maps 交通時間與出門提醒、天氣、新聞、股市、認歌、上網查資料、Telegram
 
 所有會花錢、對外送出或不可逆的動作，都要你按確認才會執行。
@@ -163,7 +166,7 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 1. 把 repo 裡的 `desktop` 資料夾放到 Windows 電腦上，並裝好 [Python](https://www.python.org/downloads/)
 2. 在那個資料夾執行 `pip install pywebview`，然後 `pythonw jarvis_desktop.py`；想要單一的 `.exe` 就點兩下 `build_windows.bat`
-3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住。之後要改，按右上角的板手；不改就按 close 回到 JARVIS
+3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住。之後要改，按右下角齒輪旁的板手；不改就按 close 回到 JARVIS
 
 <img src="docs/screenshots/desktop-connect.jpg" alt="桌面程式的連線設定頁" width="420">
 
@@ -234,8 +237,8 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 | 11 | ACTIVITY | 對話和 JARVIS 做過的事 |
 | 12 | MARKETS | 台股、美股和短期預測 |
 | 13 | DEVICES | 每台主機每張顯示卡的使用率和記憶體 |
-| 14 | 齒輪 | 設定：節點顯示、系統檢查、Skills、視窗、版面、網格、全螢幕（桌面程式右上角還有板手，改連線設定） |
-| 15 | 輸入列 | 打字、附檔案、切換助理、手勢控制 |
+| 14 | 齒輪、全螢幕 | 齒輪打開設定：置中、標籤、3D、粒子、系統檢查、Skills、MCP、視窗、重設版面、網格；旁邊是全螢幕（桌面程式中間多一個板手，改連線設定） |
+| 15 | 輸入列 | 打字、附檔案、切換助理、手勢控制；最右邊的紙飛機是送出 |
 
 ### 2. 說話和打字
 
@@ -243,7 +246,7 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 - **叫名字**：把圓環選單的 WAKE WORD 打開，說「Jarvis，今天有什麼行程？」。它講完會再聽幾秒，可以直接接著說
 - **按住說話**：按住圓環，或按住 Alt+J（Jarvis）、Alt+K（Rebekah），放開就送出，按 Esc 取消。裝了 Windows 桌面程式的話，在任何視窗都能按
-- **打字**：在下面的輸入列，Enter 送出，Ctrl+Enter 換行
+- **打字**：在下面的輸入列，Enter 送出，Ctrl+Enter 換行；按 ↑↓ 叫出之前打過的話
 
 它說話時直接開口就能打斷。圓環的樣子就是它目前的狀態：
 
@@ -291,9 +294,9 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 | IDLE | 閒著 |
 | SHELVED | 你說先不處理 |
 
-做完、失敗或需要你時，JARVIS 會主動說。左邊的點可以拖曳排序，右邊的 × 是刪除。
+做完、失敗或需要你時，JARVIS 會主動說。按住任何一列就能拖曳排序，可以排到任何位置；拖過之後照你的順序排，按「自動排序」恢復。右邊的 × 是刪除。
 
-**跟 session 對話**：點任何一個 session，跳出對話視窗。可以打字，也可以按住右下角的光球說話。它在等你選擇時，選項會直接出現在裡面。
+**跟 session 對話**：點任何一個 session，跳出對話視窗；可以同時開好幾個，各自拖到想要的位置。可以打字，也可以按住右下角的光球說話。它在等你選擇時，選項會直接出現在裡面。
 
 | Jarvis | Rebekah |
 |---|---|
@@ -336,9 +339,19 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 
 ### 6. 專案
 
-PROJECTS 把 session 照專案分好。點一個專案，可以看摘要、每個 session 的狀態和用掉多少 token，在等你的可以直接在這裡回答。分錯的用右邊的選單換專案。
+PROJECTS 把 session 照專案分好。點一個專案，可以看摘要、每個 session 的狀態和用掉多少 token，在等你的可以直接在這裡回答。分錯的用右邊的選單換專案。按「＋ 新增」直接開這個專案的 session，按 × 刪掉。
 
 <img src="docs/screenshots/project-page.jpg" alt="專案頁面" width="760">
+
+同一個專案常有幾個 session 同時在改。專案頁面最下面，每個資料夾可以選一種分開的方式：
+
+| 選項 | 做什麼 |
+|---|---|
+| project tree | 共用同一個資料夾；兩個 session 同時改到同一個檔案時，後來的才去自己的 worktree。每一輪做完自動 commit（只在本機），沒有衝突就自動合併回來 |
+| git worktree | 每個 session 都在自己的 worktree 改，合併由你決定（見下一節） |
+| 未選擇 | 不檢查 |
+
+要先在那台電腦裝一次：把 `scripts/jarvis-tree` 複製到 `~/.local/bin/`，執行 `jarvis-tree install`。它會在那台的 `~/.claude/settings.json` 加上 hook（會先備份）。
 
 ### 7. Worktree
 
@@ -382,7 +395,9 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 |---|---|
 | `/settings` | 打開右下角的設定 |
 | `/windows` | 選要顯示哪些框 |
-| `/layout` | 進入排版模式 |
+| `/layout` | 重設版面：所有框、圓環和視窗回到預設位置（會先問一次） |
+| `/mercury` | Mercury 模式，再打一次換回來（只有 Jarvis 有） |
+| `/mcp` | 外部工具（MCP）面板 |
 | `/fullscreen` | 全螢幕，再打一次退出 |
 | `/3d`、`/particles`、`/grid`、`/glow`、`/labels` | 開關 3D 視角、粒子、網格、發光、標籤 |
 | `/center` | 把節點圖置中 |
@@ -444,15 +459,21 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 |---|---|
 | <img src="docs/screenshots/settings.jpg" alt="右下角齒輪打開的設定"> | <img src="docs/screenshots/windows.jpg" alt="選要顯示哪些框"> |
 
-按右下角齒輪裡的「版面」（或打 `/layout`）：拖曳方塊移動，拖右下角的黃點改大小，按上方的「完成」存起來，「重設」回到原本的樣子。先開「網格」會自動對齊。
+**排版**不用進任何模式，直接拖：
 
-<img src="docs/screenshots/layout-edit.jpg" alt="版面編輯模式" width="860">
+- 按住框的標題約 0.2 秒，它會浮起來，拖到想要的位置。時鐘和天氣按住本身就能拖
+- 圓環：按下後馬上拖是移動，按住不動是說話
+- 每個框的右下角可以拖曳改大小
+- 開「網格」（或打 `/grid`）後，拖曳和改大小都會對齊格線。格線畫在最底層，從螢幕正中間往外排
+- 齒輪裡的「重設版面」（或打 `/layout`）全部回到預設位置
+
+<img src="docs/screenshots/layout-grid.jpg" alt="開著網格拖曳一個框" width="860">
 
 跳出來的視窗也都能拖曳標題移動、拖右下角改大小，在標題點兩下會回到預設位置。按 F11、齒輪裡的「全螢幕」或打 `/fullscreen` 進入全螢幕，再打一次退出。
 
-不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，把開關關掉就會藏起來，「全部顯示」一次打開。每台裝置各自記住，空出來的位置可以用「版面」把別的框拉過去。
+不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，把開關關掉就會藏起來，「全部顯示」一次打開。每台裝置各自記住，空出來的位置可以直接把別的框拖過去。
 
-齒輪裡的按鈕都有指令可以直接打：`/3d`、`/particles`、`/grid`、`/glow`、`/labels`、`/center`、`/check`、`/reload`、`/settings`。打 `/` 時，技能和指令會用不同顏色分開。
+齒輪裡的按鈕都有指令可以直接打：`/3d`、`/particles`、`/grid`、`/glow`、`/labels`、`/center`、`/check`、`/reload`、`/settings`、`/mcp`。打 `/` 時，技能和指令會用不同顏色分開。
 
 ### 15. 系統檢查
 
@@ -484,6 +505,33 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 手機版沒有專案、Worktree、技能和手勢的畫面，這些請用桌面版，或直接用說的。
 
+### 17. Mercury 模式
+
+Jarvis 的另一種畫面：黑白的操作台，只留工作用得到的框（Sessions、Projects、Devices、Activity、音樂、圓環），特效比較少，動得比較順。中間的線球是 Jarvis 的神經網路，它說話時訊號會沿著線傳出去。
+
+<img src="docs/screenshots/desktop-mercury.jpg" alt="Mercury 模式" width="860">
+
+- **進入和離開**：按住輸入列的 JARVIS 按鈕約 2 秒（按鈕會變色、抖一下），或打 `/mercury`；再做一次就換回來
+- 只有 Jarvis 有。切到 Rebekah 時會先回到一般畫面，切回 Jarvis 再恢復
+- **Last task**：上一件交代的事每一步花了多久（語音辨識、挑技能、思考、每個工具、回答）
+- 其他功能都一樣：session 視窗、專案、技能、設定、指令
+
+<img src="docs/screenshots/mercury-chat.jpg" alt="Mercury 模式下的 session 對話視窗" width="860">
+
+### 18. 外部工具（MCP）
+
+JARVIS 可以接上你自己的 MCP server，用它提供的工具。按齒輪裡的 MCP，或打 `/mcp`：
+
+<img src="docs/screenshots/mcp.jpg" alt="MCP 面板" width="520">
+
+- **新增**：填名字和網址，選 http 或 sse。只接這兩種，不接 stdio（那等於讓一個設定檔在這台電腦上跑任意程式）
+- 設定存在 `data/mcp.json`，格式跟 Claude Code 的 `.mcp.json` 一樣。改了下一則訊息就生效，不用重啟
+- **每次核准**：預設開著，外部工具每次執行前都先跳卡片問你；信得過的 server 再關掉
+- **啟用**：暫時不用就關掉。開著的 server 會把它所有工具的說明帶進每一輪對話，用不到的開著會多花 token
+- **光球**：打開後，這個 server 接上時，Windows 桌面程式會在螢幕右下角顯示 JARVIS 光球，按住就能說話
+- server 沒開也沒關係，JARVIS 照常運作，等它開了下一輪自動接上
+- server 跑在 Windows、JARVIS 跑在 WSL 時，在 `data/mcp.json` 那個 server 的設定加上 `"windows": true`
+
 ## 更新
 
 ```bash
@@ -497,6 +545,7 @@ cd jarvis && ./scripts/update.sh
 - **第一次從 1.0 升級**：那一版還沒有這個指令，先 `git pull`，再 `pip install -r requirements.txt`，然後重啟，之後就能用上面的方式
 - 不是用 `git clone` 裝的：到 Releases 下載 `JARVIS-update-*.tar.gz`，解壓縮後執行 `bash <那個資料夾>/scripts/update.sh <你的 jarvis 資料夾>`
 - Windows 桌面程式要在那台電腦另外更新：到 Releases 下載 `JARVIS-desktop-update.zip`，解壓縮後點兩下 `update_desktop.bat`
+- 自己改了 `jarvis/` 裡的程式：JARVIS 會跳卡片問什麼時候重啟（現在、幾分鐘後、幾點）；只改介面（`jarvis/ui/`）不用重啟。用 `scripts/run_forever.sh` 啟動、而且這個資料夾有用 git 管理時，新版起不來會自動退回上一個能啟動的版本，新版留在一個分支上
 
 每一版改了什麼：[CHANGELOG.md](CHANGELOG.md)
 
@@ -511,8 +560,12 @@ jarvis/            主程式
   sipcall.py       網路電話
   localvoice.py    本地語音辨識與合成
   session_alerts.py、live.py、sessions.py   監看和操作 Claude Code session
+  mcpext.py        外部 MCP server
+  restart.py       改了程式後問什麼時候重啟
+  treemode.py      每個專案選 project tree 或 git worktree
+  timing.py        上一個任務每一步花的時間
 desktop/           Windows 桌面 App、家用電腦操控小程式
-scripts/           啟動、更新、登入、下載模型
+scripts/           啟動、更新、登入、下載模型、jarvis-tree（裝在各台電腦，分開同時改的 session）
 data/              執行時的私人資料（不進版本控制，只有 skills/ 例外）
 models/            語音模型（不進版本控制）
 ```
@@ -527,3 +580,5 @@ models/            語音模型（不進版本控制）
 
 這是個人專案整理出來給人試用的版本，介面和提示以繁體中文為主，預設值偏向台灣的使用情境
 （時區、天氣、新聞來源、台股）。有些模組是針對特定環境寫的（例如台大信箱、NTU COOL），不用就不必設定。
+
+介面用的字型 Orbitron、Geist 和 Geist Mono 以 SIL Open Font License 1.1 授權，全文在 [jarvis/ui/vendor/FONTS-LICENSE.txt](jarvis/ui/vendor/FONTS-LICENSE.txt)。

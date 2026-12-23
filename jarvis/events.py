@@ -22,6 +22,13 @@ class EventBus:
     def publish(self, type_: str, **data: Any) -> None:
         ev = {"type": type_, "t": time.time(), **data}
         self.history.append(ev)
+        self._out(ev)
+
+    def send(self, type_: str, **data: Any) -> None:
+        """只送給現在開著的頁面，不進歷史：給「只看最新一筆」的資料用（頁面重開時自己從 /api/state 拿），免得把歷史擠掉。"""
+        self._out({"type": type_, "t": time.time(), **data})
+
+    def _out(self, ev: dict) -> None:
         for q in list(self._subs):
             try:
                 q.put_nowait(ev)

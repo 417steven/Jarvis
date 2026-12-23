@@ -102,13 +102,16 @@ async def _classify_idle(host: str, a: dict, key: str, after_work: bool) -> None
     """不忙了：最後一輪是在問主人（asking），還是做完了（finished）／本來就閒著（idle）。"""
     try:
         t = await _last_turn(host, a["id"])
+        if after_work and t and not t["ended"] and not t["asks"]:  # 紀錄檔比狀態晚一點寫完：最後一段話還沒進來，等一下再讀
+            await asyncio.sleep(3)
+            t = await _last_turn(host, a["id"])
     except Exception:  # noqa: BLE001
         t = None
     if after_work:
         _remember(host, a, t)
     e = _board_cur.get(key)
-    if e and e["status"] in WORKING:
-        return  # 讀的期間又開始忙了
+    if e and e["status"] in WORKING and _ms(e["stamp"]) > _ms(a.get("statusUpdatedAt")):
+        return  # 讀的期間又開始忙了（要比時間：這一輪還沒掃完時，_board_cur 裡是上一輪「忙碌中」的舊狀態）
     ask = live._asks(t) if t else ""
     if t and t.get("error"):  # 停在 API 錯誤（額度用完、模型連不上…）
         _set(key, "failed", t["error"])
@@ -390,8 +393,8 @@ def board() -> list[dict]:
         if x["state"] == "finished" and x["since"] and now - x["since"] > DONE_KEEP * 1000:
             x["state"] = "idle"
         x["group"] = _GROUP.get(x["state"], 3)
-    # 先照分組；同一組裡照主人拖的順序（新出現的在前），沒排過的照狀態
-    out.sort(key=lambda x: (x["group"], pos.get(x["id"], -1), _ORDER.get(x["state"], 9), -(x["since"] or 0)))
+    # 主人拖過：整份清單照主人的順序，不分組（新出現的排最前面）；沒拖過：先照分組，再照狀態
+    out.sort(key=lambda x: (pos.get(x["id"], -1) if pos else 0, x["group"], _ORDER.get(x["state"], 9), -(x["since"] or 0)))
     return out
 
 

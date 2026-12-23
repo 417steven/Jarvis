@@ -41,6 +41,8 @@ async def _verified_json(req: Request) -> dict:
     body = json.loads(raw)
     if settings.retell_skip_signature:
         return body
+    if not settings.retell_api_key:  # 空金鑰算出來的簽章誰都能偽造：沒設定就一律拒絕
+        raise HTTPException(status_code=401, detail="bad signature")
     sig = req.headers.get("x-retell-signature", "")
     try:
         from retell import Retell

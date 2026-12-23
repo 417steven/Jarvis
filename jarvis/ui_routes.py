@@ -18,12 +18,13 @@ import html
 import json
 import logging
 import re
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 
-from . import google_auth, graph, lifecycle, localvoice, spotify, voiceprint, webcall
+from . import google_auth, graph, lifecycle, localvoice, restart, spotify, voiceprint, webcall
 from . import router as brain_router
 from .approvals import broker
 from .config import settings
@@ -36,7 +37,9 @@ COOKIE = "jarvis_ui"
 VENDOR = {"force-graph.min.js", "eventemitter3.umd.min.js", "retell-client-js-sdk.umd.js", "orbitron.woff2",
           "silero_vad.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs",
           # MediaPipe 手勢（本機跑，不連外）
-          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js", "winpick.js"}
+          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js", "winpick.js", "web.js", "mercury.js", "mercury.css", "mcp.js",
+          # 按鈕和視窗的質感、mercury 模式用的字（Geist，OFL 授權）
+          "polish.css", "geist.woff2", "geist-mono.woff2"}
 router = APIRouter()
 
 
@@ -307,11 +310,18 @@ async def api_graph(req: Request):
     return await graph.build()
 
 
+def _timing_last() -> dict | None:
+    from . import timing
+
+    return timing.last  # 上一個任務的時間分佈（mercury 的 Last task 框）
+
+
 @router.get("/api/state")
 async def api_state(req: Request):
     _guard(req)
     return {
         "state": bus.state,
+        "timing": _timing_last(),
         "history": list(bus.history)[-100:],
         "pending": broker.pending(),
         "calls": webcall.pending(),
@@ -599,6 +609,10 @@ async def api_voice_stt(req: Request):
     if not wake:
         text = await stt_task
         log.info("語音辨識 %.1f 秒音訊，花 %d ms", len(pcm) / 2 / rate, (_tt.time() - t_start) * 1000)
+        if text:
+            from . import timing
+
+            timing.stt(_tt.time() - t_start)  # 接下來那個任務的第一段
         return {"text": text, "sim": None if sim is None else round(sim, 3)}
     if wake:  # 待命中：只看是不是在叫 Jarvis（先用快的 SenseVoice）
         import time as _t
@@ -878,9 +892,13 @@ async def _music_first(text: str, voice: bool) -> bool:
     who = {"who": "rebekah"} if text.startswith(gem.MARK) else {}
     said = text[len(gem.MARK):] if who else text
     busy = brain.busy(OWNER_KEY)
+    _t0 = time.monotonic()
     r = None if skills.slash(said)[0] else await quickmusic.handle(said, busy > 0)  # 「/music …」是手動叫 skill
     role = "voice" if voice else "user"
     if r:
+        from . import timing
+
+        timing.quick(said, role, "music", time.monotonic() - _t0)
         log_turn(OWNER_KEY, role, said)
         log_turn(OWNER_KEY, "assistant", r[0])
         bus.publish("message", role=role, text=said[:2000], **who)
@@ -921,6 +939,11 @@ async def api_command(req: Request):
         return {"accepted": True}
     if (go := updater.parse(plain)) is not None:
         updater.start(go)
+        return {"accepted": True}
+    if (when := restart.command(plain)) is not None:
+        from . import server
+
+        await restart.request(when, server.notify)
         return {"accepted": True}
 
     files = None
@@ -1058,8 +1081,40 @@ async def api_skills_edit(req: Request):
         raise HTTPException(status_code=409, detail=str(e)) from None
 
 
+@router.get("/api/mcp")
+async def api_mcp(req: Request):
+    """MCP 面板：設定好的外部 MCP、有沒有接上；orb＝桌面程式要不要顯示右下角的光球。"""
+    _guard(req)
+    from . import mcpext
+
+    items = await asyncio.to_thread(mcpext.listing)
+    return {"items": items, "orb": any(x["orb"] and x["up"] for x in items)}
+
+
+@router.post("/api/mcp")
+async def api_mcp_edit(req: Request):
+    """MCP 面板：add（name、url、type）、edit（name＋enabled／orb／approve）、remove（name）。下一則訊息就生效，不用重啟。"""
+    _guard(req)
+    from . import mcpext
+
+    b = await req.json()
+    act, name = b.get("action"), str(b.get("name") or "")
+    try:
+        if act == "add":
+            await asyncio.to_thread(mcpext.add, name, str(b.get("url") or ""), str(b.get("type") or "http"))
+        elif act == "edit":
+            mcpext.edit(name, enabled=b.get("enabled"), orb=b.get("orb"), approve=b.get("approve"))
+        elif act == "remove":
+            mcpext.remove(name)
+        else:
+            raise ValueError("不認得的動作")
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    return await api_mcp(req)
+
+
 # 只在桌面版介面上有用的指令（介面自己處理，不經過大腦）
-DESKTOP_CMDS = {"/windows", "/window", "/settings", "/connect", "/3d", "/particles", "/grid", "/fullscreen", "/glow", "/labels", "/center", "/layout", "/check", "/reload"}
+DESKTOP_CMDS = {"/mcp", "/windows", "/window", "/settings", "/connect", "/3d", "/particles", "/neural", "/mercury", "/grid", "/fullscreen", "/glow", "/labels", "/center", "/layout", "/check", "/reload"}
 DESKTOP_HINT = "這是桌面版介面的指令（例如 /windows、/settings、/3d、/fullscreen），請在桌面版的輸入框打，或按右下角的齒輪。"
 
 
@@ -1319,7 +1374,23 @@ async def api_projects_edit(req: Request):
         except ValueError as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
         return {"ok": True}
+    if b.get("action") == "tree":
+        from . import sessions, treemode
+
+        try:
+            return {"result": await treemode.choose(str(b.get("project") or ""), str(b.get("group") or ""), str(b.get("root") or ""), str(b.get("mode") or ""))}
+        except (ValueError, sessions.SessionError) as e:
+            raise HTTPException(status_code=409, detail=str(e)[:400]) from None
     raise HTTPException(status_code=400, detail="不認得的 action")
+
+
+@router.get("/api/projects/tree")
+async def api_projects_tree(req: Request, id: str):  # noqa: A002
+    """這個專案的資料夾，各選了 project tree 還是 git worktree。"""
+    _guard(req)
+    from . import treemode
+
+    return await treemode.look(id[:40])
 
 
 @router.get("/api/worktrees")
@@ -1374,7 +1445,7 @@ async def api_worktree_edit(req: Request):
 async def vendor_file(name: str):
     if name not in VENDOR:
         raise HTTPException(status_code=404)
-    mt = {".wasm": "application/wasm", ".mjs": "text/javascript", ".onnx": "application/octet-stream", ".task": "application/octet-stream", ".js": "text/javascript"}.get(Path(name).suffix)
+    mt = {".wasm": "application/wasm", ".mjs": "text/javascript", ".onnx": "application/octet-stream", ".task": "application/octet-stream", ".js": "text/javascript", ".css": "text/css"}.get(Path(name).suffix)
     return FileResponse(UI_DIR / "vendor" / name, media_type=mt, headers={"Cache-Control": "max-age=86400"} if mt else None)
 
 
@@ -1387,6 +1458,9 @@ async def api_approve(req: Request):
     draft = body.get("text") if isinstance(body.get("text"), str) else None  # 主人在卡片上改過的內容
     if draft is not None and len(draft) > 6000:
         raise HTTPException(status_code=400, detail="太長了（上限 6000 字）")
+    card = next((p for p in broker.pending() if p["req_id"] == str(body.get("req_id", ""))), {})
+    if "say" not in body and str(body.get("index", "")) == str((card.get("edit") or {}).get("when", "-")) and restart.parse_when(draft or "") is None:
+        raise HTTPException(status_code=400, detail="看不懂這個時間，可以打「10 分鐘」「半小時」或「23:00」")
     if "say" in body:  # 語音對話中主人口頭回答：聽得出是哪個選項才算
         answer, alive = broker.resolve_spoken(str(body.get("req_id", "")), str(body.get("say", "")), draft)
         if answer is None and alive:

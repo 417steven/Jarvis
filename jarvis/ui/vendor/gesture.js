@@ -38,9 +38,9 @@
       #gCur.pinch{background:rgba(255,255,255,.6)}#gCur.grab{border-color:#ffb43c;background:rgba(255,180,60,.45);box-shadow:0 0 16px #ffb43c}
       #gCur.scroll{border-color:#7dff8a;background:rgba(125,255,138,.3);box-shadow:0 0 16px #7dff8a}
       #gBox{position:fixed;left:12px;bottom:12px;width:${PW}px;height:${PH + 18}px;z-index:2147483646;border:1px solid rgba(var(--ac,255,155,66),.4);border-radius:8px;overflow:hidden;
-      background:#000c;pointer-events:auto;cursor:move;display:none;touch-action:none;user-select:none}#gBox canvas{display:block;pointer-events:none}
+      background:#000c;pointer-events:auto;cursor:default;display:none;touch-action:none;user-select:none}#gBox canvas{display:block;pointer-events:none}
       #gBox i{position:absolute;top:2px;font:bold 12px/16px monospace;font-style:normal;width:18px;height:16px;text-align:center;color:rgb(var(--ac,255,155,66));
-      background:#0008;border:1px solid rgba(var(--ac,255,155,66),.4);border-radius:3px;cursor:pointer}#gBox i:hover{background:rgba(var(--ac,255,155,66),.2)}
+      background:#0008;border:1px solid rgba(var(--ac,255,155,66),.4);border-radius:4px;cursor:pointer}#gBox i:hover{background:rgba(var(--ac,255,155,66),.2)}
       #gBox em{position:absolute;top:3px;right:48px;font:11px monospace;font-style:normal;color:#cfefff;pointer-events:none}
       #gBox span{position:absolute;left:6px;top:3px;font:11px monospace;color:rgb(var(--ac,255,155,66));text-shadow:0 0 3px #000}
       #gBox b{position:absolute;left:0;right:0;bottom:0;height:18px;font:11px/18px monospace;color:#cfefff;padding:0 6px;font-weight:normal;white-space:nowrap;overflow:hidden}`;
@@ -66,9 +66,9 @@
       if (e.target.tagName === "I") return;
       e.preventDefault(); e.stopPropagation();
       const r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
-      let last = null;
+      let last = null; box.classList.add("lifted");
       const mv = (m) => { last = place(m.clientX - dx, m.clientY - dy); };
-      const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (last) localStorage.setItem("jarvis_gest_box", JSON.stringify(last)); };
+      const up = () => { box.classList.remove("lifted"); removeEventListener("pointermove", mv); removeEventListener("pointerup", up); if (last) localStorage.setItem("jarvis_gest_box", JSON.stringify(last)); };
       addEventListener("pointermove", mv); addEventListener("pointerup", up);
     });
     addEventListener("resize", () => { const r = box.getBoundingClientRect(); place(r.left, r.top); });
