@@ -7,6 +7,7 @@
 - 介面：`ui_routes.py`（API）＋ `ui/index.html`（網頁）；`events.py` 把動態即時推到畫面。手機、Telegram 走 `mobile_relay.py`、`telegram_bot.py`。
 - 聲音：`localvoice.py`（聽寫、合成）、`voiceprint.py`（只聽主人）、`speech.py`（語言、翻譯）、`firstline.py`（先合成第一句）、`sipcall.py`（電話）。
 - 主人的 Claude session：`sessions.py`（列出、開、停）、`live.py`（對話）、`session_alerts.py`（狀態、通知）、`sesschat.py`（對話視窗）。
+- mercury 模式：`mercury.py`（開著時：待命的信差 `courier.py`、SSH 連線不關、10 秒掃一次 session，用硬體換叫 session 的速度）。語音和大腦兩種模式都一樣。
 - 記憶：`memory.py`、`compact.py`（整理對話）、`skills.py`、`projects.py`，資料都在 `data/`。
 - 同意卡片：`approvals.py`。會寄出、改動、花錢的事都要經過它。
 - 認識自己：`diag.py`（錯誤、自檢）、`syscheck.py`（各部分檢查）、`restart.py`（改版後問主人何時重啟）、`devreport.py`（交給開發 session）。
@@ -22,7 +23,7 @@
 | 沒有聲音、念原文沒翻譯 | speech.py、localvoice.py | 錯誤裡的「語音翻譯失敗」、模型載入失敗 |
 | 回覆很慢、沒回答 | agent.py、router.py、usage.py | 自檢的 Claude quota；錯誤裡的閘道、resume 失敗 |
 | session 狀態不對、沒通知 | session_alerts.py、live.py、sessions.py | 自檢的 Host 和 Sessions；主機連不上就看不到上面的 session |
-| 話沒送到 session | live.py | 目標 session 開著沒有；錯誤裡的 live.py |
+| 話沒送到 session | live.py；mercury 模式先看 courier.py | 目標 session 開著沒有；錯誤裡的 live.py |
 | 卡片按了沒反應、事情停住 | approvals.py | 自檢的 Approvals 還有沒有在等的 |
 | 音樂放不出來 | spotify.py、quickmusic.py | 自檢的 Spotify；有沒有開著的播放裝置 |
 | 電話打不通 | sipcall.py、callrules.py | 錯誤裡的 sipcall；是不是勿擾時間 |

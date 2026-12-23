@@ -1,0 +1,12 @@
+#!/bin/bash
+# 待命信差用（jarvis/courier.py）：在指定的主機上開 claude，stdin／stdout 直接接過去。
+# 固定在 jarvis-courier 資料夾裡跑：JARVIS 看資料夾名稱就知道是自己的信差，不會當成主人的 session。
+set -e
+unset CLAUDE_CONFIG_DIR CLAUDE_CODE_ENTRYPOINT   # 要用主人的登入，才看得到主人的 session
+D=.cache/jarvis-courier
+case "$JV_KIND" in
+  local) mkdir -p "$HOME/$D"; cd "$HOME/$D"; exec "$HOME/.local/bin/claude" "$@" ;;
+  ssh) exec ssh $JV_SSH "$JV_HOST" "mkdir -p \"\$HOME/$D\" && cd \"\$HOME/$D\" && exec \"\$HOME/.local/bin/claude\"$(printf ' %q' "$@")" ;;
+  win) cd /mnt/c; P=$(/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command '$env:USERPROFILE; (Get-Command claude).Source' </dev/null | tr -d '\r')
+    U=$(wslpath "$(sed -n 1p <<<"$P")"); mkdir -p "$U/$D"; cd "$U/$D"; exec "$(wslpath "$(sed -n 2p <<<"$P")")" "$@" ;;
+esac

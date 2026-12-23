@@ -260,6 +260,7 @@ def _load() -> None:
         _tts_pool.submit(_gpu_check)  # 在合成用的那條執行緒上測速、預熱；不等它（這裡拿著 _lock，等的話會跟排隊中的合成互卡）
     _cc_s2t = _cc_s2t or opencc.OpenCC("s2twp")
     _cc_t2s = _cc_t2s or opencc.OpenCC("t2s")
+    _free_ram()
     log.info("本地語音模型已載入（英文 Lewis、中文 Lewis %.0f%% 混合聲音；英文辨識 %s）",
              100 * _blend(), "Parakeet" if _asr_en else "SenseVoice")
 
@@ -356,6 +357,16 @@ def _preload_cuda_libs() -> None:
                     pass
 
 
+def _free_ram() -> None:
+    """模型載入時的暫存用完了，glibc 不會自己還給系統：載一個 Whisper turbo 就多佔 1.4 GB（2026-12-24 實測）。叫它還。"""
+    import ctypes
+
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):  # 不是 glibc（macOS、musl）
+        pass
+
+
 def _load_whisper():
     global _whisper
     with _wlock:
@@ -369,6 +380,7 @@ def _load_whisper():
             _whisper = WhisperModel(settings.whisper_model, device=dev,
                                     compute_type="int8_float16" if dev == "cuda" else "int8",
                                     download_root=str(WHISPER_DIR))
+            _free_ram()
             log.info("Whisper（%s，%s）已載入，%.1f 秒", settings.whisper_model, dev, time.monotonic() - t0)
     return _whisper
 
@@ -384,6 +396,7 @@ def _load_breeze():
                 _preload_cuda_libs()
             t0 = time.monotonic()
             _breeze = WhisperModel(str(BREEZE_DIR), device=dev, compute_type="int8_float16" if dev == "cuda" else "int8")
+            _free_ram()
             log.info("Breeze-ASR-25（%s）已載入，%.1f 秒", dev, time.monotonic() - t0)
     return _breeze
 

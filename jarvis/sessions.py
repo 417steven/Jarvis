@@ -23,6 +23,25 @@ from .config import settings
 
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 CLAUDE = '"$HOME/.local/bin/claude"'
+
+
+def ssh_opts() -> list[str]:
+    """mercury 模式：連線開著不關，下一個指令直接用同一條（10 分鐘沒用才關；對方斷線約 10 秒內會發現）。"""
+    from . import mercury
+
+    if not mercury.on():
+        return SSH_OPTS
+    d = settings.data_dir / "ssh"
+    d.mkdir(mode=0o700, exist_ok=True)
+    return [*SSH_OPTS, "-o", "ControlMaster=auto", "-o", f"ControlPath={d}/%C", "-o", "ControlPersist=600",
+            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2"]
+
+
+def is_courier(a: dict) -> bool:
+    """JARVIS 自己待命的信差（courier.py），不是主人的 session。"""
+    return re.split(r"[\\/]", str(a.get("cwd") or "").rstrip("\\/"))[-1] == "jarvis-courier"
+
+
 NAME_RE = re.compile(r"^[\w.\-]{1,64}$")
 
 
@@ -64,7 +83,7 @@ async def run(host: str, script: str, timeout: float = 30) -> tuple[int, str, st
     if host in settings.windows_hosts:
         raise SessionError(f"{host} 是 Windows 主機，不支援這個操作（沒有 bash／tmux；開 session 只能用 background，"
                            "對 session 下指令用 send_to_claude_session）")
-    cmd = ["bash", "-s"] if host == "local" else ["ssh", *SSH_OPTS, host, "bash -s"]
+    cmd = ["bash", "-s"] if host == "local" else ["ssh", *ssh_opts(), host, "bash -s"]
     # Jarvis 的大腦用自己的 CLAUDE_CONFIG_DIR；在本機操作主人的 Claude session 時要拿掉，才會看到主人的
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     proc = await asyncio.create_subprocess_exec(
@@ -115,7 +134,7 @@ async def snapshot(host: str) -> Snapshot:
         from . import win_host
 
         try:
-            return Snapshot(host, ok=True, agents=await win_host.claude_sessions(host))
+            return Snapshot(host, ok=True, agents=[a for a in await win_host.claude_sessions(host) if not is_courier(a)])
         except Exception as e:  # noqa: BLE001
             return Snapshot(host, ok=False, error=str(e)[:300])
     try:
@@ -149,7 +168,7 @@ async def snapshot(host: str) -> Snapshot:
     recent = (time.time() - 7 * 86400) * 1000
     for a in agents:
         # JARVIS 自己大腦的 Claude 程式（cwd = data 目錄）不算你的工作
-        if str(a.get("cwd", "")).rstrip("/") == own.rstrip("/"):
+        if str(a.get("cwd", "")).rstrip("/") == own.rstrip("/") or is_courier(a):
             continue
         # 家目錄是共用的 NFS，每台都看得到同一份清單；互動 session 以 pid 判斷在哪台
         if a.get("kind") == "interactive":

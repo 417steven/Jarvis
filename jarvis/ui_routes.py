@@ -24,7 +24,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, StreamingResponse
 
-from . import google_auth, graph, lifecycle, localvoice, restart, spotify, voiceprint, webcall
+from . import google_auth, graph, lifecycle, localvoice, mercury, restart, spotify, voiceprint, webcall
 from . import router as brain_router
 from .approvals import broker
 from .config import settings
@@ -449,6 +449,17 @@ async def api_brain_model(req: Request):
         raise HTTPException(status_code=400, detail=str(e)) from e
     bus.publish("notice", text=f"大腦模型：{'自動分流' if m == 'auto' else brain_router.label(brain_router.MODELS[m])}")
     return {"mode": m}
+
+
+@router.post("/api/mercury")
+async def api_mercury(req: Request):
+    """網頁切換 mercury 模式：伺服器這邊也跟著切（mercury.py）。"""
+    _guard(req)
+    v = (await req.json()).get("on")
+    if not isinstance(v, bool):
+        raise HTTPException(status_code=400, detail="on 要是 true 或 false")
+    mercury.set_on(v)
+    return {"on": v}
 
 
 @router.get("/api/events")

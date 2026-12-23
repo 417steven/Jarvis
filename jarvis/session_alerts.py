@@ -19,7 +19,7 @@ import logging
 import re
 import time
 
-from . import live, sessions, tokenuse, win_host, whendone
+from . import live, mercury, sessions, tokenuse, win_host, whendone
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -842,7 +842,7 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
         except Exception:  # noqa: BLE001
             log.exception("session alerts 掃描失敗")
         try:
-            await asyncio.wait_for(_poke.wait(), interval)
+            await asyncio.wait_for(_poke.wait(), min(interval, mercury.SCAN_SEC) if mercury.on() else interval)
         except asyncio.TimeoutError:
             pass
         _poke.clear()

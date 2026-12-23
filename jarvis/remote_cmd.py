@@ -16,7 +16,7 @@ import re
 import shlex
 
 from .config import settings
-from .sessions import SSH_OPTS
+from .sessions import ssh_opts
 
 MAX_OUTPUT = 6000  # 回給大腦的字數上限（stdout＋stderr）
 MAX_BYTES = 200_000  # 最多讀這麼多位元組，超過就砍掉程式
@@ -164,7 +164,7 @@ async def run(host: str, argv: list[str], timeout: float = DEFAULT_TIMEOUT) -> d
         if not win_host.is_local(host):
             cmd = [*cmd[:-1], "--", cmd[-1]]
     else:
-        cmd = argv if host == "local" else ["ssh", *SSH_OPTS, host, "--", shlex.join(argv)]
+        cmd = argv if host == "local" else ["ssh", *ssh_opts(), host, "--", shlex.join(argv)]
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"} | {"LC_ALL": "C"}
     try:
         proc = await asyncio.create_subprocess_exec(

@@ -1565,6 +1565,7 @@ _bg_talk: set = set()
 
 
 TALK_QUICK = 8.0  # 傳話給 session：確定送到後最多再等到第幾秒
+TALK_QUICK_MERCURY = 3.0  # mercury 模式：送到就回來，回覆一律由 watch() 回報
 
 
 async def _talk_later(host: str, sid: str, session: str, text: str) -> None:
@@ -1612,7 +1613,7 @@ async def _talk_later(host: str, sid: str, session: str, text: str) -> None:
 async def send_to_claude_session(args: dict) -> dict:
     host, session, text = args["host"], args["session"], args["text"]
     mode, sid = args.get("mode") or "live", ""
-    from . import live
+    from . import courier, live, mercury
 
     if mode != "copy":  # 先確定找得到人、沒有重複，才去問主人（免得主人按了同意才說找不到，又要再按一次）
         try:
@@ -1622,6 +1623,8 @@ async def send_to_claude_session(args: dict) -> dict:
         sid, session = _a["id"], str(_a.get("name") or _a["id"][:8])
         if not args.get("resend") and live.already_sent(sid, text):
             return _err("幾分鐘前已經把幾乎一樣的話送給它了，它收到後還沒回答完。不要重送，等它回報；主人明講要再送一次才填 resend=true。")
+        if mercury.on():
+            courier.warm(host)
     tail = "（另開副本在背景跑，主人原本的視窗看不到）" if mode == "copy" else "（直接送進正在開著的那個 session）"
     final = await broker.confirm_text(f"⌨️ 要對 {host} 的 Claude session「{session}」說：", text, tail,
                                       spoken=_tell(live.say_name(args.get("spoken_name") or session, sid), args.get("summary") or "", text, host))
@@ -1647,7 +1650,7 @@ async def send_to_claude_session(args: dict) -> dict:
 
         # 送到就回來（2026-12-23 主人同意）：以前等它答完（中位數 79 秒），這段時間 Jarvis 被佔著，主人的其他指令都在排隊。
         # 確定送到後只等到第 8 秒（很快答完的照樣帶回來），其餘由 watch() 回報（等回覆的 session 5 秒看一次）
-        r = await live.talk(host, sid, text, wait=45, quick=TALK_QUICK)
+        r = await live.talk(host, sid, text, wait=45, quick=TALK_QUICK_MERCURY if mercury.on() else TALK_QUICK)
     except Exception as e:  # noqa: BLE001
         return _err(f"送出失敗：{e}" + _also(changed))
     paths = live.paths_in_reply(r["reply"])

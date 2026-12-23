@@ -226,7 +226,7 @@ mv -n "$t" "$f" && echo "$f" """
 
 async def _save(f: Attachment) -> str:
     """原樣存到伺服器的收件匣，回傳 主機:路徑。同名不覆蓋，內容一樣就用原本那份；權限只有主人能讀，不能執行。"""
-    from .sessions import SSH_OPTS
+    from .sessions import ssh_opts
 
     name = re.sub(r"[^\w.()\[\] -]", "_", f.name).lstrip(". -") or "file"
     stem, dot, ext = name.rpartition(".")
@@ -236,7 +236,7 @@ async def _save(f: Attachment) -> str:
     cmd = "bash -c " + " ".join(shlex.quote(x) for x in (_SAVE_SH, "inbox", *args))
     err = "沒有設定可以存的伺服器"
     for host in _inbox():
-        how = ("bash", "-c", cmd) if host == "local" else ("ssh", *SSH_OPTS, host, cmd)
+        how = ("bash", "-c", cmd) if host == "local" else ("ssh", *ssh_opts(), host, cmd)
         p = await asyncio.create_subprocess_exec(*how, stdin=asyncio.subprocess.PIPE,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:

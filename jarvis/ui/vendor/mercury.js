@@ -70,6 +70,8 @@ window.MERCURY = (() => {
     want = !!want;
     H.classList.toggle("mercury", want);
     if (!keep) try { localStorage.setItem("jarvis_mercury", want ? "on" : "off"); } catch {}
+    // 伺服器那邊也切（叫 session 變快的部分）。剛打開頁面時只在 mercury 才說：用手機看一下不會把電腦上的關掉
+    if (!keep && (!first || want)) fetch("/api/mercury", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: want }) }).catch(() => {});
     if (want && !bar) build();
     if (window.ENTITY) ENTITY.merc = want;
     if (window.laySwap) laySwap();

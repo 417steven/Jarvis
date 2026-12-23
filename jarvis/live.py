@@ -23,7 +23,7 @@ import secrets
 import shlex
 import time
 
-from . import sessions, win_host
+from . import mercury, sessions, win_host
 from .config import settings
 
 UUID_RE = win_host.UUID_RE
@@ -84,11 +84,11 @@ async def list_sessions(host: str) -> list[dict]:
     sessions._check_host(host)
     if win_host.is_windows(host):
         try:
-            return await win_host.claude_sessions(host)
+            return [a for a in await win_host.claude_sessions(host) if not sessions.is_courier(a)]
         except win_host.WinError as e:
             raise LiveError(str(e)) from None
     try:
-        return await _list_linux(host)
+        return [a for a in await _list_linux(host) if not sessions.is_courier(a)]
     except sessions.SessionError as e:
         raise LiveError(str(e)) from None
 
@@ -532,7 +532,12 @@ async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing
         body = (f"[Jarvis（主人的個人助理）代主人傳話，主人已在 Jarvis 那邊同意送出這則訊息。{ref}]\n{text}\n\n"
                 "（直接在這個對話裡回答就好，Jarvis 會讀你在這裡的回覆。不要用 SendMessage 回傳：送這則訊息的信差已經離線，回傳會失敗。"
                 "之後有問題要問主人，照常在這裡問，Jarvis 會轉告。有檔案要交給主人，在回覆最後另起一行寫 FILE: 絕對路徑。）")
-        courier = await _courier(host, a, body)
+        if mercury.on() and a.get("name"):
+            from . import courier as standby
+
+            courier = await standby.send(host, str(a["name"]), body)
+        else:
+            courier = await _courier(host, a, body)
         if not _was_sent(courier) and ref.encode() not in (await _read(host, sid, size))[1]:
             courier = await _courier(host, a, body)  # 信差自己沒送成（對方紀錄裡也沒有）：再試一次，不用再問主人
 
@@ -571,13 +576,17 @@ async def _wait_reply(host, a, sid, size, ref, wait, typed, courier, quick: floa
     seen, texts, quiet, last_size = False, [], 0, size
     done = blocked = left = False
     while time.monotonic() - t0 < wait:
-        await asyncio.sleep(2 if quick and time.monotonic() - t0 < quick else 3)
+        if quick:  # 第一次馬上看：信差回來時，話通常已經在對方那裡了
+            await asyncio.sleep(0.3 if time.monotonic() - t0 < 1 else 2 if time.monotonic() - t0 < quick else 3)
+        else:
+            await asyncio.sleep(3)
         now_size, raw = await _read(host, sid, size)
         if now_size < size:  # 紀錄檔被換掉（/clear 之類）
             break
         seen, texts, ended_text, interrupted = _after(_parse(raw), ref)
         if not seen:
-            if time.monotonic() - t0 > SEEN_WAIT:
+            # 信差說送到了、對方還沒讀 = 它正在忙，話排著：不用等滿 25 秒（主人按同意後要乾等半分鐘就是這裡），下面會照樣確認和追蹤
+            if time.monotonic() - t0 > (quick if quick and not typed and _was_sent(courier) else SEEN_WAIT):
                 break
             continue
         if not typed and not texts and time.monotonic() - t0 > SEEN_WAIT * 2 and wait > SEEN_WAIT * 2 and any(

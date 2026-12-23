@@ -3604,7 +3604,7 @@ const SLASH_CMDS = [
   ["/connect", "連線設定：JARVIS 網址和 token（右下角的齒輪裡，桌面程式才有）"],
   ["/3d", "切換 3D 球體／平面節點圖"],
   ["/particles", "粒子本體開／關"],
-  ["/mercury", "mercury 模式（只有 Jarvis 有）：高效能的黑白操作台；再打一次換回來。也可以按住輸入列的 JARVIS 鈕"],
+  ["/mercury", "mercury 模式（只有 Jarvis 有）：工作用的黑白操作台，叫 session 比較快、多用一點記憶體；再打一次換回來。也可以按住輸入列的 JARVIS 鈕"],
   ["/grid", "網格開／關（開著時拖曳會一格一格對齊，按 Esc 關掉）"],
   ["/fullscreen", "全螢幕；已經是全螢幕就退出（Alt+Enter 或 F11）"],
   ["/glow", "測試連線發光 12 秒"],
@@ -4939,7 +4939,7 @@ window.WIN = (() => {
   CanvasRenderingContext2D.prototype.measureText = function (t) { return mt.call(this, hudText(String(t))); };
 })();
 </script>
-<script src="/ui/vendor/mercury.js?v=11"></script>
+<script src="/ui/vendor/mercury.js?v=12"></script>
 <script>
 /* 主人要求（2026-12-23）：滑鼠停在按鈕上不要跳出說明功能的小字卡。
    所有 title 一律拿掉（之後才加進畫面的也是）；只有圖示、沒有字的按鈕，把那句話改放 aria-label，讀螢幕的軟體還是念得出來。
