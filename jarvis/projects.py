@@ -94,6 +94,14 @@ def note(host: str, a: dict, turn: dict | None) -> None:
         t.add_done_callback(_bg.discard)
 
 
+def last_seen() -> dict[str, dict]:
+    """每個 session 最後在哪一台、什麼時候講話：{session id: {host, t}}。"""
+    d = _load()
+    out = {sid: {"host": s.get("host") or "", "t": 0} for it in d["items"] for sid, s in it.get("sessions", {}).items()}
+    out.update({sid: {k: rows[-1].get(k) for k in ("host", "t")} for sid, rows in d["news"].items() if rows})
+    return out
+
+
 async def _model(prompt: str) -> dict:
     from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 
@@ -201,6 +209,8 @@ def panel(board: list[dict], trees: list[dict]) -> dict:
         hit = [(len(w), pid) for pid, ws in words.items() for w in ws if w in name.lower()]
         return max(hit)[1] if hit else ""
 
+    from .session_alerts import down
+
     other: dict = {"sessions": [], "worktrees": []}
     seen: dict[str, str] = {}
     for b in board:
@@ -210,7 +220,7 @@ def panel(board: list[dict], trees: list[dict]) -> dict:
     for it in items:
         for sid, s in it.get("sessions", {}).items():
             if sid not in seen:
-                by_id[it["id"]]["sessions"].append({"id": sid, "host": s.get("host"), "name": s.get("name"), "kind": "", "state": "closed", "model": "", "since": None, "detail": ""})
+                by_id[it["id"]]["sessions"].append({"id": sid, "host": s.get("host"), "name": s.get("name"), "kind": "", "state": "offline" if down(s.get("host") or "", stopped=True) else "closed", "model": "", "since": None, "detail": ""})
     for w in trees:
         pid = seen.get((w["session"] or {}).get("id") or "") or by_path(w["repo"])
         by_id.get(pid, other)["worktrees"].append({k: w[k] for k in ("path", "host", "name", "branch", "base", "files", "add", "del", "ahead", "dirty", "session")})
@@ -270,6 +280,39 @@ def reorder(ids: list[str]) -> None:
     _save(d)
 
 
+def create(name: str, goal: str = "") -> dict:
+    """新增專案（PROJECTS 的「＋」、開 session 時選「新專案」）。名稱完全一樣才算重複：「JARVIS 手機版」不會被當成「JARVIS」。"""
+    name, goal = re.sub(r"\s+", " ", str(name)).strip()[:30], str(goal).strip()[:300]
+    if not _norm(name):
+        raise ValueError("要填專案名稱")
+    d = _load()
+    if old := next((x for x in d["items"] if _norm(name) in map(_norm, [x["name"], *x.get("aliases", [])])), None):
+        raise ValueError(f"已經有這個專案：「{old['name']}」")
+    it = {"id": uuid.uuid4().hex[:6], "name": name, "aliases": [], "sessions": {}, "summary": f"目標：{goal}" if goal else "剛建立，還沒有進度。",
+          "state": "active", "updated": time.time()}
+    d["items"].append(it)
+    _save(d)
+    return it
+
+
+def rename(pid: str, new: str) -> dict:
+    """主人改專案的名稱。舊名稱留著當別名，講舊的一樣找得到。"""
+    new = re.sub(r"\s+", " ", str(new)).strip()[:30]
+    d = _load()
+    it = next((x for x in d["items"] if x["id"] == pid), None)
+    if not it:
+        raise ValueError("沒有這個專案")
+    if not _norm(new):
+        raise ValueError("名稱不能是空的")
+    if any(x is not it and _norm(x["name"]) == _norm(new) for x in d["items"]):
+        raise ValueError(f"已經有叫「{new}」的專案")
+    if new != it["name"]:
+        it["aliases"] = list(dict.fromkeys([it["name"], *(a for a in it.get("aliases", []) if _norm(a) != _norm(new))]))[:12]
+        it["name"] = new
+        _save(d)
+    return {"name": new}
+
+
 def assign(sid: str, pid: str, host: str = "", name: str = "") -> None:
     """主人把 session 歸到某個專案（pid 空的＝不屬於任何專案，之後照樣自動判斷）。"""
     d = _load()
@@ -309,6 +352,10 @@ def _brief(d: dict, it: dict) -> str:
     if it.get("note"):
         out += f"\n主人的補充：{it['note']}"
     live, news = _live(it), _news(d, it)
+    from . import takeover
+
+    if tk := takeover.brief(it["id"]):
+        out += "\n" + tk
     return out + ("\n現在：" + "；".join(live) if live else "") + ("\n摘要之後的新消息：\n" + "\n".join(news) if news else "")
 
 

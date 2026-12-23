@@ -43,6 +43,7 @@ class Snapshot:
     agents: list[dict] = field(default_factory=list)
     procs: list[dict] = field(default_factory=list)
     finished: list[dict] = field(default_factory=list)  # 最近結束的背景 session（不畫在介面上，只用來回報）
+    asleep: list[dict] = field(default_factory=list)  # 做完一輪的背景 session（done）：程式可能已經被收掉，見 _asleep
 
 
 def _check_host(host: str) -> str:
@@ -156,6 +157,8 @@ async def snapshot(host: str) -> Snapshot:
             if not p or "claude" not in p["cmd"]:
                 continue
         elif a.get("state") in FINISHED:
+            if a["state"] == "done":
+                snap.asleep.append(a)
             if (a.get("startedAt") or 0) >= recent:
                 snap.finished.append(a)
             continue
@@ -196,12 +199,30 @@ async def snapshot_all() -> list[Snapshot]:
     dead = {a.get("sessionId"): {**a, "host": s.host} for s in snaps for a in s.finished
             if a.get("state") in ("failed", "error") and a.get("sessionId") not in ids}
     global LATEST, BACKGROUND
-    BACKGROUND = alive + list(dead.values())
+    BACKGROUND = alive + list(dead.values()) + _asleep(snaps, ids)
     LATEST = [snapshot_to_dict(s) for s in snaps]
     from .events import bus
 
     bus.publish("work", hosts=LATEST)
     return list(snaps)
+
+
+def _asleep(snaps: list[Snapshot], ids: set) -> list[dict]:
+    """做完一輪、閒置太久被 Claude Code 收掉程式的背景 session（done）：送話給它就會接著做，不是關掉了。
+
+    共用家目錄的那幾台看到的是同一份清單，要有紀錄知道它在哪一台跑的才算，免得在別台叫醒它。"""
+    from . import projects
+
+    was, out, week = projects.last_seen(), {}, (time.time() - 7 * 86400) * 1000
+    for s in snaps:
+        for a in s.asleep:
+            sid = a.get("sessionId")
+            r = was.get(sid) or {}
+            host = r.get("host") or ("" if s.host in settings.shared_home_hosts else s.host)
+            t = (r.get("t") or 0) * 1000 or a.get("startedAt") or 0
+            if sid and host and sid not in ids and t >= week:
+                out[sid] = {**a, "host": host, "since": t}
+    return list(out.values())
 
 
 # 最近一次掃描結果（給操作介面畫圖用）

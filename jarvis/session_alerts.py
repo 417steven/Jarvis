@@ -43,10 +43,10 @@ DONE_KEEP = 86400  # 做完超過一天就當閒置
 _ORDER = {"waiting": 0, "asking": 1, "blocked": 1.5, "stuck": 2, "failed": 2.5, "shelved": 4.5, "working": 3, "finished": 4, "idle": 5, "gone": 6}
 
 
-def _set(key: str, state: str, detail: str | None = None) -> None:
+def _set(key: str, state: str, detail: str | None = None, since: float | None = None) -> None:
     i = _info.setdefault(key, {})
-    if i.get("state") != state:
-        i["since"] = time.time() * 1000
+    if since or i.get("state") != state:
+        i["since"] = since or time.time() * 1000
     i["state"] = state
     if detail is not None:
         i["detail"] = " ".join(detail.split())[:240]
@@ -89,6 +89,9 @@ def _remember(host: str, a: dict, t: dict | None) -> None:
         from . import sesschat
 
         sesschat.progress_turn(host, a, t)  # 主人按了「進度報告」：這一輪就是它的報告
+        from . import takeover
+
+        takeover.on_turn(host, a, t)  # Jarvis 接管中的角色：轉達、記狀態、通知主人
     except Exception:  # noqa: BLE001
         log.exception("記專案進度失敗")
 
@@ -98,11 +101,38 @@ async def _remember_last(host: str, a: dict) -> None:
     _remember(host, a, await _last_turn(host, a["id"]))
 
 
+def _verdict(t: dict | None) -> tuple[str, str, float | None]:
+    """一輪停下來了，算哪一種：(狀態, 內容, 最後講話的時間 ms)。醒著的、睡著的、JARVIS 剛重啟的都用這一套。
+    failed 停在 API 錯誤（額度用完、模型連不上…）；idle 主人按停的，或做完超過一天；asking 在問主人；finished 一天內做完的。"""
+    if not t:
+        return "idle", "", None
+    last, since = (t["texts"] or [""])[-1], t["t1"] * 1000 or None
+    if t.get("error"):
+        return "failed", t["error"], since
+    if t.get("stopped"):
+        return "idle", last, since
+    if ask := live._asks(t):
+        return "asking", ask, since
+    return "finished" if since and time.time() * 1000 - since < DONE_KEEP * 1000 else "idle", last, since
+
+
+async def _classify_wait(host: str, a: dict, key: str) -> None:
+    """停在一個視窗：是在問主人問題（REPLY），還是等他批准（APPROVE）。看對話紀錄裡有沒有還沒回答的提問。"""
+    try:
+        t = await _last_turn(host, a["id"])
+    except Exception:  # noqa: BLE001  讀不到：先當作等批准，下一輪再讀
+        return
+    q = "；".join(q for q in ((t or {}).get("asks") or {}).values() if q)
+    if q and (_info.get(key) or {}).get("state") == "waiting":
+        _set(key, "asking", q)
+
+
 async def _classify_idle(host: str, a: dict, key: str, after_work: bool) -> None:
     """不忙了：最後一輪是在問主人（asking），還是做完了（finished）／本來就閒著（idle）。"""
     try:
         t = await _last_turn(host, a["id"])
-        if after_work and t and not t["ended"] and not t["asks"]:  # 紀錄檔比狀態晚一點寫完：最後一段話還沒進來，等一下再讀
+        late = t and (t["t1"] * 1000 < _ms(a.get("statusUpdatedAt")) - 5000 or not t["ended"] and not t["asks"])
+        if after_work and late:  # 紀錄檔比狀態晚一點寫完：最後一段話還沒進來，等一下再讀
             await asyncio.sleep(3)
             t = await _last_turn(host, a["id"])
     except Exception:  # noqa: BLE001
@@ -112,13 +142,10 @@ async def _classify_idle(host: str, a: dict, key: str, after_work: bool) -> None
     e = _board_cur.get(key)
     if e and e["status"] in WORKING and _ms(e["stamp"]) > _ms(a.get("statusUpdatedAt")):
         return  # 讀的期間又開始忙了（要比時間：這一輪還沒掃完時，_board_cur 裡是上一輪「忙碌中」的舊狀態）
-    ask = live._asks(t) if t else ""
-    if t and t.get("error"):  # 停在 API 錯誤（額度用完、模型連不上…）
-        _set(key, "failed", t["error"])
-    elif ask:
-        _set(key, "asking", ask)
-    else:
-        _set(key, "finished" if after_work else "idle", ((t or {}).get("texts") or [""])[-1])
+    st, detail, since = _verdict(t)
+    if after_work and st == "idle" and not (t or {}).get("stopped"):  # 剛做完，只是紀錄讀不到或沒寫時間
+        st, since = "finished", None
+    _set(key, st, detail, since)
 
 
 async def _check_stuck(host: str, a: dict, key: str, e: dict, deliver, tell: bool, only_over: bool = False) -> None:
@@ -139,7 +166,7 @@ async def _check_stuck(host: str, a: dict, key: str, e: dict, deliver, tell: boo
             now = _board_cur.get(key) or e
             if over is not None and now["status"] == "busy" and now.get("grow_at") == grow:
                 now["over"] = e["over"] = True
-                _set(key, "asking" if re.search(r"[?？]", over[-160:]) else "idle", over)
+                _set(key, *_verdict(await _last_turn(host, a["id"])))
             return
         tool, detail = live._pending_tool(tail)
         if tool == "Bash":
@@ -170,6 +197,63 @@ async def _check_stuck(host: str, a: dict, key: str, e: dict, deliver, tell: boo
                       f"{live.say_name(name, a['id'])} 好像卡住了，{mins} 分鐘沒有動靜。", [])
 
 
+_shell: dict[str, dict] = {}  # host:id → {stamp 狀態時間, at 上次查的時間, size 對話紀錄多大, grew 什麼時候變長的, empty 連續幾次看不到東西在跑}
+
+
+def _shell_over(host: str, a: dict, key: str, p: dict) -> bool:
+    """Claude 說背景指令還在跑（shell），狀態卻很久沒變：不能照信，去看對話紀錄和程式。
+    （2026-12-23：有一個標了 63 小時，底下一個程式都沒有，面板一直寫 WORKING，「做完叫我」也永遠等不到。）"""
+    stamp = a.get("statusUpdatedAt")
+    if a.get("status") != "shell" or time.time() * 1000 - _ms(stamp) < STUCK_SECS * 1000:
+        _shell.pop(key, None)
+        return False
+    rec = _shell.get(key)
+    if not rec or rec["stamp"] != stamp:  # JARVIS 重啟前就查過沒在做事：先照舊，馬上再確認，不要每次重啟都寫幾分鐘的 WORKING
+        known = p.get("stamp") == stamp and p.get("status") == "idle"
+        rec = _shell[key] = {"stamp": stamp, "at": 0.0, "size": None, "grew": 0.0, "empty": 2 if known else 0}
+    if not rec.get("on"):  # 那台很慢、上一次還沒查完：不要重疊
+        rec["on"] = True
+        _spawn(_check_shell(host, a, key, rec))
+    return rec["empty"] >= 2
+
+
+async def _check_shell(host: str, a: dict, key: str, rec: dict) -> None:
+    from . import alive
+
+    was = rec["empty"] >= 2
+    try:
+        size, _ = await live._read(host, a["id"], -1)
+        if size == rec["size"] and (was or time.time() - rec["at"] < CHECK_EVERY):
+            return
+        if size != rec["size"]:
+            rec["grew"] = time.time()
+        rec.update(size=size, at=time.time())
+        _, tail = await live._read(host, a["id"], max(0, size - 300_000))
+        t = await _last_turn(host, a["id"])
+        # 對話比狀態檔新：狀態檔早就沒在更新了（遠端遙控的 session 會這樣），只能看對話紀錄
+        frozen = bool(t) and t["t1"] * 1000 > _ms(rec["stamp"]) + 60_000
+        over = live._turn_over(tail) is not None or bool((t or {}).get("stopped")) or time.time() - rec["grew"] > STUCK_SECS
+        if over and not await alive.probe(host, a, tail, -1 if frozen else STUCK_SECS):  # -1：不看紀錄檔剛剛有沒有寫入，那是它自己這一輪寫的
+            rec["empty"] = 2 if frozen or was else rec["empty"] + 1
+        else:
+            rec["empty"] = 0
+    except Exception as x:  # noqa: BLE001  查不到不等於跑完：維持原狀，下次再查
+        if time.time() - rec["at"] >= CHECK_EVERY:
+            rec["at"] = time.time()
+            log.info("查 %s 的背景指令失敗：%s", a["id"], str(x)[:200])
+        return
+    finally:
+        rec["on"] = False
+    if _shell.get(key) is not rec or key not in _info:
+        return  # 查的期間狀態已經變了
+    if not over:
+        _set(key, "working", "")
+    elif frozen:
+        _set(key, *_verdict(t))
+    if was != (rec["empty"] >= 2):
+        poke()
+
+
 def _prefs_file():
     return settings.data_dir / "session_board.json"
 
@@ -178,7 +262,8 @@ def _prefs() -> dict:
     from .storage import read_json
 
     d = read_json(_prefs_file(), {}) or {}
-    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or []), "ignored": dict(d.get("ignored") or {})}
+    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or []), "ignored": dict(d.get("ignored") or {}),
+            "rename": dict(d.get("rename") or {})}  # rename：主人改名時它正在忙，等它閒下來補做
 
 
 def _save_prefs(d: dict) -> None:
@@ -195,6 +280,61 @@ def reorder(ids: list[str]) -> None:
 ASK = ("waiting", "asking", "blocked", "failed")  # 停著等主人的
 _replied: dict[str, float] = {}  # session id → 主人剛在面板上回答的時間：下一次掃描前先當作在做
 _dlg: dict[str, tuple] = {}  # session id → (視窗的時間, 選項, 自己打字的方法)：主人看到的就是這一份，按的時候要對得上
+
+
+def _rename_note(sid: str, p: dict | None) -> None:
+    d = _prefs()
+    rest = [(k, v) for k, v in d["rename"].items() if k != sid]
+    _save_prefs({**d, "rename": dict([*rest, *([(sid, p)] if p else [])][-50:])})
+
+
+async def rename(sid: str, new: str) -> dict:
+    """主人在視窗上改 session 的名稱（在它的畫面打 /rename）。它正在忙就先記著，閒下來自動改。"""
+    sessions._check_name(new)
+    x = next((b for b in board() if b["id"] == sid), None)
+    if not x:
+        raise sessions.SessionError("找不到這個 session")
+    if x["name"] == new:
+        _rename_note(sid, None)
+        return {"status": "same"}
+    if not x.get("alive"):
+        raise sessions.SessionError("它現在沒有開著，改不了名稱：先跟它說句話把它叫起來")
+    try:
+        r = await live.rename(x["host"], sid, new)
+    except live.LiveBusy:
+        _rename_note(sid, {"host": x["host"], "new": new, "t": time.time()})
+        return {"status": "later", "new": new}
+    _rename_note(sid, None)
+    poke()
+    return {"status": "done", **r}
+
+
+_renaming = False
+
+
+async def _apply_renames(cur: dict[str, dict]) -> None:
+    """補做還沒改成的名稱。超過一天、或改不了（不是因為忙）就放棄。"""
+    global _renaming
+    todo = _prefs()["rename"]
+    if not todo or _renaming:
+        return
+    _renaming = True
+    try:
+        for sid, p in todo.items():
+            e = next((e for e in cur.values() if e["a"]["id"] == sid), None)
+            if time.time() - p.get("t", 0) > 86400 or (e and e["a"].get("name") == p["new"]):
+                _rename_note(sid, None)
+            elif e and e["status"] == "idle":
+                try:
+                    await live.rename(e["host"], sid, p["new"])
+                    poke()
+                except live.LiveBusy:
+                    continue
+                except (live.LiveError, sessions.SessionError) as err:
+                    log.info("補改名稱沒有成功 %s：%s", sid[:8], err)
+                _rename_note(sid, None)
+    finally:
+        _renaming = False
 
 
 def _tail(text: str, n: int = 240) -> str:
@@ -320,10 +460,10 @@ _stopped: dict[str, dict] = {}  # 停著的背景 session id → {t: 最後講�
 
 
 async def _note_stopped() -> None:
-    """停著的背景 session 是什麼時候停的：讀一次對話紀錄就記住，動起來就忘掉。"""
+    """停著（blocked）和睡著（done）的背景 session 是什麼時候停的、停在什麼：讀一次對話紀錄就記住，動起來就忘掉。"""
     live_ids = {e["a"]["id"] for e in _board_cur.values()}
     want = {a["sessionId"]: a for a in sessions.BACKGROUND
-            if a.get("state") == "blocked" and a.get("sessionId") and a["sessionId"] not in live_ids}
+            if a.get("state") in ("blocked", "done") and a.get("sessionId") and a["sessionId"] not in live_ids}
     for sid in [s for s in _stopped if s not in want]:
         _stopped.pop(sid)
 
@@ -332,10 +472,19 @@ async def _note_stopped() -> None:
             t = await _last_turn(a["host"], sid)
         except live.LiveError:
             return  # 那台暫時連不上：下次再讀
-        _stopped[sid] = {"t": ((t or {}).get("t1") or 0) * 1000 or a.get("startedAt") or 0,
-                         "text": _tail(((t or {}).get("texts") or [""])[-1])}
+        st, text, since = _verdict(t)
+        _stopped[sid] = {"t": since or a.get("startedAt") or 0, "text": _tail(text), "state": st}
 
     await asyncio.gather(*(one(s, a) for s, a in want.items() if s not in _stopped))
+
+
+_ok: dict[str, float] = {}  # 主機 → 最後一次掃到的時間（開始監看後才有；0＝還沒掃到過）
+
+
+def down(host: str, stopped: bool = False) -> bool:
+    """這台連不上超過 5 分鐘：上面的 session 是什麼狀態不知道，不能說成 CLOSED 或 WORKING。
+    stopped：問的是沒有程式在跑的 session，剛啟動、背景清單還沒掃完時也還不知道。"""
+    return host in _ok and (time.time() - _ok[host] > 300 or stopped and not sessions.LATEST)
 
 
 def board() -> list[dict]:
@@ -346,10 +495,11 @@ def board() -> list[dict]:
         a, i = e["a"], _info.get(key) or {}
         out.append({"key": key, "host": e["host"], "name": str(a.get("name") or a["id"][:8]), "kind": a.get("kind") or "",
                     "state": i.get("state") or "idle", "detail": i.get("detail") or "", "since": i.get("since"),
-                    "cwd": a.get("cwd") or "", "followed": a["id"] in followed, "alive": True})
-    for x in out:  # 話講完了、但它開的背景指令還在跑
-        if _board_cur[x["key"]]["status"] == "shell":
-            x.update(state="working", detail=x["detail"] or "背景指令執行中")
+                    "cwd": a.get("cwd") or "", "followed": a["id"] in followed, "alive": True, "dialog": e["status"] == "waiting", "mid": e["status"] in ("busy", "waiting", "shell") and not e.get("over"),
+                    "quiet": bool(e.get("over")) or a.get("status") == "shell" and e["status"] == "idle"})  # quiet：狀態檔說在忙，其實沒有
+    for x in out:  # 話講完了、但它開的背景指令還在跑（在問主人的照樣算在等他）
+        if _board_cur[x["key"]]["status"] == "shell" and x["state"] not in ASK:
+            x.update(state="working", detail=x["detail"] or ("" if x["state"] == "working" else "背景指令執行中"))
     # 沒有程式在跑的背景 session（停在等回覆、失敗…）：sessions.watch 每 5 分鐘掃到的
     seen = {e["a"]["id"] for e in _board_cur.values()}
     for a in sessions.BACKGROUND:
@@ -365,14 +515,22 @@ def board() -> list[dict]:
             since, detail = stop.get("t") or None, stop.get("text") or detail
             if not since or now - since > SHELVE_AFTER * 1000:
                 st = "shelved"
+        elif a.get("state") == "done":  # 睡著了（程式被收掉，送話給它就會接著做）：看它最後講了什麼，跟醒著的一樣分
+            stop = _stopped.get(sid) or {}
+            st, since, detail = stop.get("state") or "idle", stop.get("t") or a.get("since"), stop.get("text") or detail
+            if st == "asking" and now - (since or 0) > SHELVE_AFTER * 1000:
+                st = "shelved"
         out.append({"key": f"{a['host']}:{sid}", "host": a["host"], "name": str(a.get("name") or sid[:8]), "kind": "bg", "state": st,
-                    "detail": detail, "since": since,
+                    "detail": detail, "since": since, "asleep": a.get("state") == "done",
                     "cwd": a.get("cwd") or "", "followed": sid in followed})
     for key, g in list(_gone.items()):
         if now - g["since"] > 30 * 60 * 1000 or key in _board_cur:
             _gone.pop(key, None)
         else:
             out.append(g)
+    for x in out:
+        if down(x["host"]):
+            x.update(state="offline", detail=x["detail"] or "連不上這台")
     pref = _prefs()
     pos, hidden = {v: n for n, v in enumerate(pref["order"])}, set(pref["hidden"])
     for x in out:
@@ -387,11 +545,14 @@ def board() -> list[dict]:
         x["model"] = (_models.get(x["id"]) or [0, ""])[1] or next((m for k, m in sessions.session_models().items() if f"-{k}" in x["name"]), "")
         b = tokenuse.BURN.get(x["id"])
         x["tok"] = [b[p][0] for p in ("day", "week", "month")] if b else None
+        if x["id"] in pref["rename"]:
+            x["renaming"] = pref["rename"][x["id"]]["new"]  # 等它閒下來要改成的名稱
     out = [x for x in out if not sessions.removed(x["id"], 60)
            and (x["id"] not in hidden or x["state"] in ("working", "waiting", "asking", "stuck"))]
     for x in out:
         if x["state"] == "finished" and x["since"] and now - x["since"] > DONE_KEEP * 1000:
             x["state"] = "idle"
+        x["old"] = bool(x.get("asleep")) and x["state"] == "idle" and now - (x["since"] or 0) > DONE_KEEP * 1000  # 只放在專案裡，不擠 SESSIONS
         x["group"] = _GROUP.get(x["state"], 3)
     # 主人拖過：整份清單照主人的順序，不分組（新出現的排最前面）；沒拖過：先照分組，再照狀態
     out.sort(key=lambda x: (pos.get(x["id"], -1) if pos else 0, x["group"], _ORDER.get(x["state"], 9), -(x["since"] or 0)))
@@ -449,7 +610,10 @@ async def _recent_turns(host: str, sid: str) -> list[dict]:
 
 
 async def _last_turn(host: str, sid: str) -> dict | None:
-    turns = [t for t in await _recent_turns(host, sid) if t["texts"] or t["asks"]]
+    every = await _recent_turns(host, sid)
+    turns = [t for t in every if t["texts"] or t["asks"]]
+    if turns and every[-1]["prompt"].lstrip().startswith("[Request interrupted"):
+        turns[-1]["stopped"] = True  # 主人按停的：不是做完了
     return turns[-1] if turns else None
 
 
@@ -551,6 +715,7 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
     """deliver(text, speak, files)：跟 live.watch 一樣的回報管道（操作介面、念出來、Telegram）。"""
     prev: dict[str, dict] = {}  # host:id → {status, stamp, a, busy_since, wait_seen, wait_done}
     first = True
+    _ok.update(dict.fromkeys(settings.session_hosts, 0.0))
     whendone.resume(deliver)
     try:
         prev = _load_prev()
@@ -564,13 +729,14 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
             followed = _followed()
             now_ms = time.time() * 1000
             cur: dict[str, dict] = {}
+            _ok.update({h: time.time() for h, g in zip(hosts, results) if g is not None})
             for host, got in zip(hosts, results):
                 if got is None:  # 這台這一輪沒掃到：沿用上次的紀錄
                     cur.update({k: v for k, v in prev.items() if v["host"] == host})
                     continue
                 for a in got:
                     key = f"{host}:{a['id']}"
-                    st, stamp = str(a.get("status") or ""), a.get("statusUpdatedAt")
+                    st, stamp = "idle" if _shell_over(host, a, key, prev.get(key) or {}) else str(a.get("status") or ""), a.get("statusUpdatedAt")
                     p = prev.get(key) or {}
                     e = {"host": host, "a": a, "status": st, "stamp": stamp,
                          "busy_since": p.get("busy_since"), "wait_seen": p.get("wait_seen"), "wait_done": p.get("wait_done")}
@@ -596,12 +762,16 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
                         if (_info.get(key) or {}).get("state") not in ("working", "stuck") and not p.get("over"):
                             _set(key, "working", "")
                     elif st == "waiting":
-                        _set(key, "waiting", str(a.get("waitingFor") or "確認視窗"))
+                        what, i = str(a.get("waitingFor") or "確認視窗"), _info.get(key) or {}
+                        if i.get("state") not in ("waiting", "asking") or p.get("stamp") != stamp:
+                            _set(key, "waiting", what)
+                        if "permission" not in what and _info[key]["state"] == "waiting":
+                            _spawn(_classify_wait(host, a, key))
                     elif p.get("status") in WORKING:
                         _set(key, "finished")
                         _spawn(_classify_idle(host, a, key, True))
                     elif key not in _info:
-                        _set(key, "idle")
+                        _set(key, "idle", since=_ms(stamp) or None)
                         _spawn(_classify_idle(host, a, key, False))
                     if st == "waiting" and e["wait_seen"] != stamp and not quiet:
                         _spawn(live.try_auto(host, a))  # 唯讀指令（ls、cat、git status…）直接放行，不用等一輪
@@ -637,7 +807,7 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
             for (k, e), r in zip(busy, sizes):
                 p = prev.get(k) or {}
                 if isinstance(r, BaseException):
-                    e.update({x: p.get(x) for x in ("size", "grow_at", "stuck_told", "alive_at", "checked_at", "over")})
+                    e.update({x: p.get(x) for x in ("size", "grow_at", "stuck_told", "alive_at", "checked_at", "over", "peek")})
                     continue
                 if r[0] != p.get("size") or not p.get("grow_at"):
                     e.update(size=r[0], grow_at=time.time(), stuck_told=False)
@@ -646,20 +816,25 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
                     if not p.get("grow_at") and e["stamp"] and time.time() * 1000 - _ms(e["stamp"]) > STUCK_SECS * 1000:
                         _spawn(_check_stuck(e["host"], e["a"], k, e, deliver, False, only_over=True))  # 第一次看到、狀態卻很舊
                     continue
-                e.update(size=r[0], **{x: p.get(x) for x in ("grow_at", "stuck_told", "alive_at", "checked_at", "over")})
+                e.update(size=r[0], **{x: p.get(x) for x in ("grow_at", "stuck_told", "alive_at", "checked_at", "over", "peek")})
                 if e["over"]:
                     continue  # 這一輪早就講完、之後也沒有新動靜：閒著
                 now = time.time()
-                if now - e["grow_at"] > STUCK_SECS and now - (e["checked_at"] or 0) > CHECK_EVERY and not first:
+                if now - e["grow_at"] > 60 and e["peek"] != e["grow_at"] and now * 1000 - _ms(e["stamp"]) > STUCK_SECS * 1000:
+                    e["peek"] = e["grow_at"]  # 狀態很久沒更新、對話也停了一分鐘：可能早就講完了，不要等 10 分鐘才改標籤
+                    _spawn(_check_stuck(e["host"], e["a"], k, e, deliver, False, only_over=True))
+                elif now - e["grow_at"] > STUCK_SECS and now - (e["checked_at"] or 0) > CHECK_EVERY and not first:
                     e["checked_at"] = now
                     a = e["a"]
                     tell = not (a["id"] == settings.dev_session or a.get("name") == settings.dev_session)
                     _spawn(_check_stuck(e["host"], a, k, e, deliver, tell))
             for k in [k for k in _info if k not in cur]:
                 _info.pop(k, None)
+                _shell.pop(k, None)
             _board_cur.clear()
             _board_cur.update(cur)
             _spawn(_read_models(dict(cur)))
+            _spawn(_apply_renames(dict(cur)))
             await _note_stopped()
             whendone.scan(cur, {h for h, g in zip(hosts, results) if g is not None}, deliver)
             prev, first = cur, False

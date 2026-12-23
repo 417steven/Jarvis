@@ -3,7 +3,7 @@
 - 選「現在」，或在卡片上打「10 分鐘」「半小時」「23:00」。不選就一直留著；說「先不要」就等下次有新改動再問。
 - 30 分鐘沒回就打電話問；沒接、掛掉或接了不講話，就直接重啟。05:00–10:00 和勿擾時間不打，結束才打。
 - 等的時候又有新改動：併進同一張卡片。只改介面（ui/）不用重啟，不會問。
-- 自動重啟前，先等通話、正在做的事、別的 session 改到一半的程式。
+- 自動重啟前，先等通話和正在做的事。
 - 重啟前先試載入新程式，載不進來就不重啟。重啟後起不來，scripts/run_forever.sh 退回上一個能用的版本，新版留在分支。
 
 「現在重啟」「10 分鐘後重啟」在介面和 Telegram 直接有效。終端機：python -m jarvis.restart now
@@ -27,7 +27,6 @@ TRIAL, FAILED = DATA / "restart-trial", DATA / "restart-failed"  # 跟 run_forev
 CODE = "jarvis/*.py"  # git 的 * 會跨資料夾
 GOOD = "refs/jarvis/good"
 ASK_AFTER, SLEEP = timedelta(minutes=30), (5, 10)  # 幾點到幾點不打電話
-HELD_MAX = timedelta(hours=1)  # 別人改到一半最多等多久
 OPTIONS = ["現在重啟", "10 分鐘後", "1 小時後", "照填的時間重啟"]
 
 
@@ -79,8 +78,10 @@ async def _snapshot() -> str:
 
 # ---------- 時間 ----------
 _CN = {"零": 0, "一": 1, "二": 2, "兩": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-_N = r"(\d+(?:\.\d+)?|[零一二兩三四五六七八九十]+|an?)"
-_NOW = re.compile(r"(?:(?:就|那就)?(?:現在|馬上|立刻|now|rightnow|好|好的|好啊|可以|沒問題|行|yes|yeah|ok|okay|sure|goahead|doit)(?:就?重啟|重新啟動|吧|啊|了|please|sir)*)+", re.I)
+_N = r"(\d+(?:\.\d+)?|[零一二兩三四五六七八九十]+|an?(?=h(?:ou)?r|min|sec))"
+_NOW = re.compile(r"(?:(?:就)?(?:現在|馬上|立刻|now|rightnow|rightaway)(?:吧|啊|了|please|sir)*)+", re.I)
+_EN = {w: i for i, w in enumerate("one two three four five six seven eight nine ten eleven twelve".split(), 1)} | {"fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
+_EN_NUM = re.compile(rf"\b(?:(twenty|thirty|forty|fifty)[\s-]+)?({'|'.join(_EN)})[\s-]+(?=hours?\b|hrs?\b|min|sec)", re.I)  # 電話上說的「ten minutes」
 _HOLD = re.compile(r"不要|不用|先別|別重|不行|取消|先不|不重啟|dont|donot|cancel|notnow|^no$|^nope$", re.I)
 
 
@@ -97,11 +98,14 @@ def _num(s: str) -> float:
 
 def parse_when(text: str, now: datetime | None = None) -> datetime | str | None:
     """「10 分鐘」「半小時後」「一個半小時」「23:00」「明天早上 9 點半」「現在」→ 時間；「先不要」→ "hold"；看不懂 → None。"""
+    from .approvals import _LATER, yes_no
+
     now = now or _now()
-    t = re.sub(r"[\s,，。.!！?？、]+(?!\d)", "", str(text or "")).replace("：", ":").replace("’", "").replace("'", "").replace("鍾", "鐘").lower()
+    said = _EN_NUM.sub(lambda m: str(_EN.get((m[1] or "").lower(), 0) + _EN[m[2].lower()]), str(text or ""))
+    t = re.sub(r"[\s,，。.!！?？、]+(?!\d)", "", said).replace("：", ":").replace("’", "").replace("'", "").replace("鍾", "鐘").lower()
     if re.fullmatch(r"\d{1,3}", t):  # 只打數字：當成分鐘
         t += "分鐘"
-    t = re.sub(r"點五(?=個?小時)", "個半", t).replace("halfanhour", "半小時").replace("halfhour", "半小時")
+    t = re.sub(r"點五(?=個?小時)", "個半", t).replace("anhourandahalf", "1.5小時").replace("halfanhour", "半小時").replace("halfhour", "半小時")
     clock = re.search(r"\d:\d\d|點", t)
     secs, hit = 0.0, False
     for rx, unit in ((_N + r"個?(半)?(?:小時|鐘頭|hours?|hrs?|h(?![a-z]))(半)?", 3600), (_N + r"(半)?(?:分鐘?|minutes?|mins?|m(?![a-z]))(半)?", 60), (_N + r"()(?:秒鐘?|seconds?|secs?)()", 1)):
@@ -127,15 +131,21 @@ def parse_when(text: str, now: datetime | None = None) -> datetime | str | None:
         if d <= now and not part and ":" not in t and h < 12 and d + timedelta(hours=12) > now:
             return d + timedelta(hours=12)  # 下午 3 點說「5 點」：當天的 17:00
         return d + timedelta(days=1) if d <= now else d
-    if _HOLD.search(t):
-        return "hold"
-    return now if _NOW.fullmatch(t) else None
+    v = yes_no(said, "restart")
+    if v is False:  # 只說「晚點」「等一下」：還要問多久
+        return "hold" if _HOLD.search(t) or not _LATER.search(said) else None
+    return now if v and t != "嗯" or _NOW.fullmatch(t) else None  # 問的是「現在，還是多久以後」，只「嗯」一聲不算回答
 
 
 def command(text: str) -> datetime | str | None:
     """主人直接說「現在重啟」「10 分鐘後重啟 JARVIS」「先不要重啟」；不是在講這個回 None。"""
     m = re.fullmatch(r"\s*(?:jarvis[,，\s]*)?(?:請|麻煩|幫我)?(.{0,14}?)(?:重啟|重新啟動|restart)\s*(?:jarvis|你自己|自己|yourself)?(.{0,14}?)[。.!！\s]*", text, re.I)
-    return None if not m else parse_when((m[1] + m[2]).strip() or "現在")
+    done = re.search(r"(?:重啟|重新啟動)了", text)  # 「重啟了」是在講已經發生的事
+    if m and (when := parse_when(text)) is not None and (when == "hold" or not done):
+        return when
+    from .approvals import yes_no
+
+    return _now() if re.search(r"\brestart\b|重啟|重新啟動", text, re.I) and not done and yes_no(text, "restart") else None
 
 
 def _quiet(t: datetime) -> datetime:
@@ -181,7 +191,7 @@ def _card() -> dict:
     return {"head": head, "text": "", "tail": f"大約 1 分鐘不能用。{call} 前沒回答，我會打電話問你；沒接就直接重啟。", "when": len(OPTIONS) - 1, "hide": [1, 2]}
 
 
-async def _busy_with(due: datetime) -> str:
+async def _busy_with() -> str:
     """自動重啟前要等的事。"""
     from . import sipcall
     from .approvals import broker
@@ -191,17 +201,6 @@ async def _busy_with(due: datetime) -> str:
         return "通話中"
     if bus.state.get("status", "idle") != "idle" or broker.pending():
         return "JARVIS 正在做事"
-    if _now() - due < HELD_MAX:
-        tool = Path.home() / ".local/bin/jarvis-tree"
-        if tool.exists():
-            p = await asyncio.create_subprocess_exec(str(tool), "json", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-            out, _ = await p.communicate()
-            try:
-                for h in json.loads(out)["held"]:
-                    if re.fullmatch(re.escape(f"{ROOT}/jarvis/") + r".+\.py", h["path"]):
-                        return f"{h['name']} 正在改 {Path(h['path']).name}"
-            except (ValueError, KeyError):
-                pass
     return ""
 
 
@@ -235,8 +234,9 @@ async def go(notify) -> bool:
     return code == 0
 
 
-async def request(when: datetime | str, notify) -> None:
-    """主人決定了什麼時候。"""
+async def request(when: datetime | str, notify, src: str = "") -> None:
+    """主人決定了什麼時候。src：這個決定從哪裡來的（寫進 log，之後查得到是誰叫它重啟的）。"""
+    log.info("重啟的決定：%s，來源：%s", when, src or "沒有記")
     if when == "hold":
         S.skip, S.due = S.head, None
         await notify("好，先不重啟。要的時候說「現在重啟」，或等下次有新改動我再問。")
@@ -298,6 +298,7 @@ async def _call(notify) -> None:
 
     broker.drop("restart")
     S.due, S.auto = _now(), True
+    log.info("重啟的決定：現在，來源：打電話問了沒有回答（%s）", how)
     await notify(f"{how if not S.talking else '電話掛了，沒有聽到回答'}，照之前說好的直接重啟 JARVIS。")
     _wake.set()
 
@@ -315,17 +316,18 @@ async def _tick(notify) -> None:
         if (ans := card.result()) is not None:
             i = OPTIONS.index(ans)
             w = parse_when(["現在", "10 分鐘", "1 小時", S.edit.get("new", "")][i])
-            await request(w if w is not None else _now() + timedelta(minutes=10), notify)
+            await request(w if w is not None else _now() + timedelta(minutes=10), notify, f"卡片選了「{ans}」，填的時間 {S.edit.get('new', '')!r}")
     if S.due:
         if S.card:
             broker.drop("restart")
         if _now() < S.due or (S.call and not S.call.done()):
             return
-        if S.auto and (why := await _busy_with(S.due)):
+        if S.auto and (why := await _busy_with()):
             log.info("要重啟，先等：%s", why)
             return
         S.due = None
         S.skip = S.head  # 正在關、或新版載不進來：有新的改動才再問
+        log.info("開始重啟（改了 %s）", "、".join(S.files[:6]))
         await go(notify)
         return
     if not S.files or S.head == S.skip:
@@ -364,8 +366,13 @@ async def watch(notify, started) -> None:
     while not started():
         await asyncio.sleep(1)
     await asyncio.sleep(15)  # 開好之後還活著：這版能用
+    asked = TRIAL.exists()  # 是主人（或到時間）要重啟的，不是當掉或電腦重開
+    err, new = await _git("log", "--no-merges", "--format=%s", f"{GOOD}..HEAD", "--", CODE)  # 上一個能用的版本之後改了什麼
     await _git("update-ref", GOOD, S.snap)
     TRIAL.unlink(missing_ok=True)
+    if asked and not FAILED.exists():
+        what = [] if err else list(dict.fromkeys(new.splitlines()))
+        await notify("✅ JARVIS 重新啟動好了。" + ("現在是新版：\n" + "\n".join(f"• {w}" for w in what[:5]) + (f"\n• 還有 {len(what) - 5} 個" if len(what) > 5 else "") if what else ""))
     if FAILED.exists():
         note = FAILED.read_text("utf-8", errors="replace").strip()
         FAILED.unlink(missing_ok=True)

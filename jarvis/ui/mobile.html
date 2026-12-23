@@ -213,8 +213,8 @@
   </div>
 </section>
 <script src="ui/vendor/sesslist.js?v=6"></script>
-<script src="ui/vendor/newsess.js?v=5"></script>
-<script src="ui/vendor/sesschat.js?v=16"></script>
+<script src="ui/vendor/newsess.js?v=7"></script>
+<script src="ui/vendor/sesschat.js?v=20"></script>
 <script src="ui/vendor/song.js?v=1"></script>
 <script>window.ENTITY_CFG = { n: 34000, geom: () => window.orbGeom() };</script>
 <script src="ui/vendor/entity.js?v=25"></script>
@@ -794,7 +794,7 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
   $("mtodoAdd").addEventListener("keydown", (e) => { if (e.key !== "Enter" || e.isComposing) return; const v = e.target.value.trim(); if (!v) return; e.target.value = ""; act({ action: "add", text: v }); });
   // ---------- Claude session（含各主機的背景 session）；手機在背景時不抓 ----------
   const SS = { working: ["WORKING", "#4fd8ff"], waiting: ["APPROVE", "#ffdf4d"], asking: ["REPLY", "#ff9f43"], blocked: ["REPLY", "#ff9f43"], shelved: ["SHELVED", "#9a86c9"],
-    stuck: ["STUCK", "#ff5c5c"], failed: ["FAILED", "#ff5c5c"], gone: ["GONE", "#ff5c5c"], finished: ["DONE", "#7dff8a"], idle: ["IDLE", "#6b7a8f"] };
+    stuck: ["STUCK", "#ff5c5c"], failed: ["FAILED", "#ff5c5c"], gone: ["GONE", "#ff5c5c"], finished: ["DONE", "#7dff8a"], idle: ["IDLE", "#6b7a8f"], offline: ["OFFLINE", "#6b7a8f"] };
   let sessItems = [];
   const sessUI = sessList($("msessL"), { api: "api/sessions/board", get: () => sessItems, reload: () => loadSess(), alert: (t) => alert(t) });
   if (window.CHAT) Object.assign(CHAT, { states: SS, row: (id) => sessItems.find((x) => x.id === id), rec: (on) => { if (on) stopSpeaking(); } });

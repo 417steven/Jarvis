@@ -36,7 +36,7 @@ class ApprovalBroker:
         self._send: SendPrompt | None = None
         self._tags: dict[str, str] = {}  # req_id → 這張卡片在問哪個 session
         self._cards: dict[str, dict] = {}  # req_id → {question, edit?}；edit = {head, text, tail}：text 可以直接在卡片上改
-        self._until: dict[str, list[float]] = {}  # req_id → [等到什麼時候, 最晚]
+        self._until: dict[str, list[float]] = {}  # req_id → [等到什麼時候, 最晚, 什麼時候問的]
 
     def register_sender(self, send: SendPrompt) -> None:
         self._send = send
@@ -55,7 +55,7 @@ class ApprovalBroker:
         self._tags[req_id] = tag
         self._cards[req_id] = {"question": question, **({"edit": edit} if edit else {})}
         now = time.monotonic()
-        self._until[req_id] = [now + timeout, now + max(timeout, LONGEST)]
+        self._until[req_id] = [now + timeout, now + max(timeout, LONGEST), now]
         if not passive:
             self._persist(req_id, question)
         self.spoken[req_id] = spoken or default_spoken(question, options)
@@ -151,10 +151,19 @@ class ApprovalBroker:
             from .restart import parse_when
 
             return (None, True) if parse_when(text) is None else (self.resolve(req_id, str(when), text), True)
-        index = match_spoken(text, entry[1])
+        head = str(self._cards.get(req_id, {}).get("question") or "").strip().split("\n", 1)[0]  # 只看在問什麼，不看信件內容
+        index = match_spoken(text, entry[1], f"{head} {self.spoken.get(req_id, '')}")
         if index is None:
             return None, True
         return self.resolve(req_id, str(index), draft), True
+
+    def reply(self, text: str) -> str | None:
+        """主人沒按卡片，直接打字或說話回答（輸入框、手機、Telegram）。只有大腦正停下來等這一張、而且聽得出選哪個才算；
+        session 的卡片和重啟的卡片（有 tag）不算：那時主人可能是在跟 JARVIS 講別的事。"""
+        rids = [r for r, tag in self._tags.items() if not tag]
+        if len(rids) != 1 or time.monotonic() - self._until[rids[0]][2] < 2:  # 剛跳出來：這句話是在看到卡片之前講的
+            return None
+        return self.resolve_spoken(rids[0], text)[0]
 
     def resolve(self, req_id: str, index: str, draft: str | None = None) -> str | None:
         """按鈕被按下；回傳選到的選項文字，已逾時或無效則回傳 None。draft：主人在卡片上改過的內容（只有可以改的卡片才收）。"""
@@ -184,14 +193,63 @@ _NO_OPT = re.compile(r"取消|不|拒絕|否|no|cancel|deny|decline", re.I)
 _NO = re.compile(
     r"^(?:no+(?:$|sir|thanks|thankyou|not|way|please|stop|wait)|nope|nah|negative|stop|skip|leaveit|forgetit|wait|holdon|否)", re.I)
 # 句子裡任何地方出現否定就當作不同意（寧可多問一次，不要聽錯就做了）
-_NO_ANY = re.compile(r"dont|donot|cancel|nevermind|abort|notnow|notyet|不|取消|算了|別(?:寄|做|送|執行|弄|打|撥)|等一下|等等", re.I)
-_YES = re.compile(
-    r"^(?:yes+|yeah|yep|yup|sure|ok(?:ay)?|alright|allright|goahead|goforit|go$|doit|pleasedo|please|proceed|approved?|confirm(?:ed)?"
-    r"|affirmative|sendit|fine|correct|right|absolutely|ofcourse|thatsfine|soundsgood"
-    r"|可以|同意|執行|沒問題|確認|確定|做吧|去做|麻煩了|好的|好啊|好吧|對的|是的)", re.I)
-_YES_SHORT = re.compile(r"^(?:好|對|是|行|嗯|寄|做)")  # 單一個字的同意：整句要很短才算
-_ASKING = re.compile(r"嗎|什麼|怎麼|哪|誰|為什麼|幾|what|why|which|who|how|where|when", re.I)
+_NO_ANY = re.compile(r"dont|donot|cancel|nevermind|abort|notnow|notyet|不|取消|算了|別(?:寄|做|送|執行|弄|打|撥|重|急)|先別|等一下|等等", re.I)
+_ASKING = re.compile(r"嗎|什麼|怎麼|哪|誰|為什麼|幾|多久|(?:要|是|好|能|可|會)不(?:要|是|好|能|可|會)|what|why|which|who|how|where|when", re.I)
 _FILLER = re.compile(r"^(?:jarvis|sir|well|um+|uh+|oh|hey|欸|嗯+|喔|那個|那)+", re.I)
+_LATER = re.compile(r"\b(?:later|another time|in a (?:bit|while|moment|minute)|wait|hold on|not yet)\b|晚一?點|待會|等會|等下|等一下|等等|改天|過一?會|還沒", re.I)
+_UNSURE = re.compile(r"不知道|不確定|不清楚|不曉得|也許|可能|或許|看情況|^好了啦?$|dontknow|notsure|maybe|perhaps", re.I)
+_SEEMS_NO = re.compile(r"\b(?:no problem|not a problem|why not|dont wait|cant wait)\b|(?:不要|不用|別)(?:再?等)了?", re.I)  # 有「不」但其實是同意
+# 同意但要改、要晚一點做：照原樣做就錯了，再問一次
+_BUT = re.compile(r"\b(?:but|except|instead|change|unless|only|after|before|tomorrow|tonight|(?:minute|min|hour|hr|second)s?)\b|\d|但|不過|可是|改|換|除非|以後|之後|明天|今晚|分鐘|小時", re.I)
+_YES_PHRASE = re.compile(
+    r"\b(?:go ahead|go for it|of course|by all means|make it (?:so|happen)|lets (?:do (?:it|that|this)|go)|do (?:it|that|so)|send it|please do|i do|sounds (?:good|great|fine)"
+    r"|(?:thats|its|that is|it is) (?:fine|right|ok|okay|correct|good)|that works|works for me|fine (?:by|with) me|all right|you (?:can|may)|be my guest|uh huh|mm hmm)\b|^\W*right\W*$", re.I)
+_YES_WORD = re.compile(r"yes+|yea+h*|yep|yup|ya|sure|ok|okay|alright|affirmative|absolutely|definitely|certainly|correct|exactly|approved?|confirm(?:ed)?|proceed|fine|go|please"
+                       r"|好的?|對的?|是的?|行|嗯+|可以|同意|執行|沒問題|確認|確定|當然|沒錯|做吧|去做|做|要|來吧|麻煩|就這樣|沒意見", re.I)
+_YES_FILL = re.compile(r"我(?:剛才|剛剛)?說了?|it|that|this|them|him|her|now|right|away|immediately|just|sir|jarvis|travis|i|im|ill|id|you|we|can|may|will|would|like|want|said|to|and|then|so|well|oh|um+|uh+|hey|the|thing|thanks|thank"
+                       r"|very|much|good|great|perfect|do|again|already|yourself|[啊呀喔哦噢吧啦了呢耶欸的你您我請就快去它那掉]|幫我?|直接|馬上|立刻|現在|老闆|謝謝|感謝|這個|一下|自己", re.I)
+_ACTS = [re.compile(p, re.I) for p in (  # 卡片在問這件事，主人直接講這個動作：也是同意
+    r"\b(?:restart|reboot)\b|重新啟動|重啟|重開", r"\b(?:send|reply)\b|[寄傳送發](?:出去?|過去|給)?", r"\bcall\b|撥出?|打(?:電話|過去|給)?", r"\b(?:delete|remove)\b|刪除?",
+    r"\binstall\b|安?裝", r"\bupdate\b|更新", r"\b(?:run|execute)\b|跑", r"\bmerge\b|合併")]
+
+
+def yes_no(text: str, about: str = "") -> bool | None:
+    """主人自然的回答 → 同意 True／不要 False／聽不出來 None（要再問一次，不能當作沒聽到）。
+    同意要整句都聽得懂才算：以前只看開頭，「好笑」「對話」「do it later」都被當成同意，真的執行過（2026-12-18、19）。
+    about：卡片在問什麼（主人直接講那個動作「restart」「寄出去」也算同意）。"""
+    s = _SEEMS_NO.sub(" yes ", re.sub(r"['’]", "", str(text).lower()).replace("-", " "))
+    t = _norm(s)
+    core = _FILLER.sub("", t) or t
+    if not t or len(t) > 60:
+        return None
+    if _LATER.search(s):
+        return False
+    if _UNSURE.search(t):
+        return None
+    if _NO.match(core):
+        return False
+    if _ASKING.search(core) or _BUT.search(s):
+        return None
+    if len(core) <= 20 and _NO_ANY.search(core):
+        return False
+    acts = [r for r in _ACTS if r.search(about)]
+    s = _YES_PHRASE.sub(" yes ", s)
+    yes = did = odd = 0
+    while s := re.sub(r"^[^0-9a-z\u3400-\u9fff]+", "", s):
+        en = re.match(r"[0-9a-z]+", s)
+        hit = lambda r: r.fullmatch(en[0]) if en else r.match(s)  # noqa: B023,E731  英文要整個字：「yesterday」不是 yes
+        if m := next((m for r in acts if (m := hit(r))), None):
+            did += 1
+        elif m := hit(_YES_WORD):
+            yes += 1
+        elif not (m := hit(_YES_FILL)):
+            m = en or re.match(".", s)
+            odd += 1 if m[0] not in ("no", "not", "never", "cant", "stop") else 9
+        s = s[m.end():]
+    # 「Yes, please, Travis. Yes.」：講了好幾次同意，中間一個字聽錯沒關係
+    return True if yes + did and odd <= (1 if yes > 1 and not did else 0) else None
+
+
 _HEARD = [(re.compile(p), w) for p, w in (
     (r"(?:claude|克勞德)(?=opus|sonnet|haiku)", ""), (r"claude|克勞德|歐普斯|奧普斯|歐帕斯|opis|opes", "opus"), (r"桑尼特|索尼特|十四行詩?|sonet|sonnets", "sonnet"), (r"俳句|海庫|hiku|haikou", "haiku"),
     (r"千問|通義|queen|quen|kwen|gwen|quinn", "qwen"), (r"米斯特(?:拉|羅)?|密斯特(?:拉|羅)?|mistrial|mistro|minstrel|mistrel", "mistral"))]
@@ -202,40 +260,34 @@ def _norm(text: str) -> str:
     return re.sub(r"[^0-9a-z\u3400-\u9fff]", "", str(text).lower().replace("’", "'").replace("'", ""))
 
 
-def match_spoken(text: str, options: list[str]) -> int | None:
+def match_spoken(text: str, options: list[str], about: str = "") -> int | None:
     """把主人說的話對到選項編號；聽不出來（或話太長、不像在回答）回傳 None。"""
     t = _norm(text)
+    opts = [_norm(o) for o in options]
+    # 兩個選項、一個是「做」一個是「不做」：聽是或否
+    yes = [i for i, o in enumerate(options) if _YES_OPT.search(o) and not _NO_OPT.search(o)]
+    no = [i for i, o in enumerate(options) if _NO_OPT.search(o)]
+    if len(options) == 2 and len(yes) == 1 and len(no) == 1:
+        v = yes_no(text, f"{about} {options[yes[0]]}")
+        part = [i for i, o in enumerate(opts) if len(t) >= (3 if t.isascii() else 2) and t in o]  # 照著選項念
+        return (yes if v else no)[0] if v is not None else part[0] if len(part) == 1 else None
     if not t or len(t) > 40:
         return None
     # 好幾個選項、其中一個是取消：聽到「不要」就是取消，不要拿去對別的選項
-    stop = [i for i, o in enumerate(options) if _NO_OPT.search(o)] if len(options) > 2 else []
+    stop = no if len(options) > 2 else []
     if len(stop) == 1:
         core = _FILLER.sub("", t) or t
         if _NO.match(core) or (len(core) <= 20 and _NO_ANY.search(core)):
             return stop[0]
         if core.startswith("not"):  # 「not Opus」：只說了不要哪個，再問一次
             return None
-    # 選項文字本身（「撥出」「取消」「下午三點」…）
-    opts = [_norm(o) for o in options]
+    # 選項文字本身（「下午三點」…）
     for rx, word in _HEARD:  # 在選模型：名稱常被聽錯；只說 Claude 就當作 Opus
         if "opus" in opts:
             t = rx.sub(word, t)
     hits = [i for i, o in enumerate(opts) if o and (o in t or (len(t) >= (3 if t.isascii() else 2) and t in o))]
     if len(hits) == 1 and not (len(options) == 2 and (_NO.match(_FILLER.sub("", t) or t) or _NO_ANY.search(t))):
         return hits[0]
-    # 兩個選項、一個是「做」一個是「不做」：聽是或否
-    if len(options) == 2:
-        yes = [i for i, o in enumerate(options) if _YES_OPT.search(o) and not _NO_OPT.search(o)]
-        no = [i for i, o in enumerate(options) if _NO_OPT.search(o)]
-        if len(yes) == 1 and len(no) == 1:
-            core = _FILLER.sub("", t) or t
-            if _NO.match(core) or (len(core) <= 20 and _NO_ANY.search(core)):
-                return no[0]
-            if _ASKING.search(core):  # 主人在反問，不是在回答
-                return None
-            if _YES.match(core) or (len(core) <= 6 and _YES_SHORT.match(core)):
-                return yes[0]
-            return None
     for pick in (lambda w: w[0] in t or w[1] in t, lambda w: w[2] in t or t == w[3]):  # 先認「second」，免得「the second one」被當成 one
         for i, words in enumerate(_ORD[: len(options)]):
             if pick(words):

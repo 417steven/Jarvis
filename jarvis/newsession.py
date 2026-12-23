@@ -170,8 +170,7 @@ async def start(body: dict) -> dict:
         raise
     sid = await _sid(host, out)
     if new:
-        projects.save(new, note_text=f"目標：{task[:300]}" if task else "剛建立，還沒有進度。")
-        it = projects.find(projects._load(), new)
+        it = projects.create(new, task)
     if it and sid:
         projects.assign(sid, it["id"], host, name)
     session_alerts.poke()

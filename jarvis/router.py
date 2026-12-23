@@ -21,8 +21,8 @@ FILE = settings.data_dir / "brain.json"
 
 MODELS = {
     "haiku": "claude-haiku-5-5",
-    "sonnet": "claude-sonnet-5-5",
-    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-6",
+    "opus": "claude-opus-5-6",
 }
 if settings.litellm_url and settings.litellm_key:
     MODELS["qwen"] = settings.litellm_model

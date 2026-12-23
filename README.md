@@ -15,7 +15,7 @@
 
 - [能做什麼](#能做什麼)
 - [安裝教學](#安裝教學)：[準備](#步驟-1準備電腦) → [下載](#步驟-2下載和安裝) → [登入 Claude](#步驟-3登入-claude) → [設定](#步驟-4設定-env) → [啟動](#步驟-5啟動和打開介面) → [常駐](#步驟-6讓它一直跑) → [手機](#步驟-7在手機或別台電腦上用) → [Windows 程式](#步驟-8windows-桌面程式選配) → [其他服務](#步驟-9接上其他服務選配) → [常見問題](#常見問題)
-- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢](#13-手勢控制) · [排版](#14-設定排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版) · [Mercury](#17-mercury-模式) · [MCP](#18-外部工具mcp)
+- [功能教學](#功能教學)：[畫面](#1-認識畫面) · [說話](#2-說話和打字) · [Jarvis 和 Rebekah](#3-jarvis-和-rebekah) · [確認卡片](#4-確認卡片) · [Session](#5-session) · [專案](#6-專案) · [Worktree](#7-worktree) · [技能和指令](#8-技能和指令) · [檔案](#9-檔案) · [音樂](#10-音樂) · [其他面板](#11-行事曆待辦股市裝置新聞) · [電話](#12-電話) · [手勢（beta）](#13-手勢控制beta) · [排版](#14-設定排版和全螢幕) · [系統檢查](#15-系統檢查) · [手機版](#16-手機版) · [Mercury](#17-mercury-模式) · [MCP](#18-外部工具mcp)
 - [更新](#更新) · [目錄](#目錄) · [隱私](#隱私) · [注意](#注意)
 
 ## 能做什麼
@@ -29,7 +29,12 @@
 - **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增；也能同步給每台電腦的 Claude Code session 用
 - **長期記憶**：記住你的偏好、人和進行中的事，重開機後接續
 - **外部工具（MCP）**：接上自己的 MCP server（http／sse），JARVIS 就能用它的工具，預設每次執行前都先問你
-- **介面**：桌面版 `/ui`（每個框直接拖曳、改大小）、黑白的操作台 Mercury 模式、手機版 `/m`、Windows 桌面 App（全域按住說話、鏡頭手勢控制）
+- **Mercury 模式**：加強效能版的 Jarvis，畫面更專注、動得更順，但比較吃顯示卡（GPU）效能（[說明](#17-mercury-模式)）
+- **[JARVIS, take over](#jarvis-take-over)**：把一個專案交給 Jarvis，它分給幾個 session 同時做，各自只改自己範圍的檔案
+- **認識自己**：它知道自己哪裡出錯、現在是哪一版，問它「你怎麼了」會先自我檢查再回答
+- **介面**：桌面版 `/ui`（每個框直接拖曳、改大小）、手機版 `/m`、Windows 桌面 App（全域按住說話）
+- **手勢控制（beta）**：用鏡頭看你的手勢操作畫面，也能控制整台 Windows 電腦（[說明](#13-手勢控制beta)）
+- **JARVIS helper app（beta）**：裝在你的 Windows 電腦上，讓 JARVIS 幫你操作瀏覽器和滑鼠鍵盤，預設關閉（[說明](#19-jarvis-helper-appbeta)）
 - 其他：Spotify、Google Maps 交通時間與出門提醒、天氣、新聞、股市、認歌、上網查資料、Telegram
 
 所有會花錢、對外送出或不可逆的動作，都要你按確認才會執行。
@@ -166,11 +171,11 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 1. 把 repo 裡的 `desktop` 資料夾放到 Windows 電腦上，並裝好 [Python](https://www.python.org/downloads/)
 2. 在那個資料夾執行 `pip install pywebview`，然後 `pythonw jarvis_desktop.py`；想要單一的 `.exe` 就點兩下 `build_windows.bat`
-3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住。之後要改，按右下角齒輪旁的板手；不改就按 close 回到 JARVIS
+3. 第一次打開會問 JARVIS 的網址和 `UI_TOKEN`，填一次就會記住。之後要改，按右下角齒輪裡的「連線設定」；不改就按 close 回到 JARVIS
 
 <img src="docs/screenshots/desktop-connect.jpg" alt="桌面程式的連線設定頁" width="420">
 
-同一個資料夾還有 `home_helper.py`，可以讓 JARVIS 操控那台電腦的瀏覽器和滑鼠鍵盤。預設關閉，要在視窗上按「允許」才會接受指令。細節在 [desktop/README.md](desktop/README.md)。
+同一個資料夾還有 JARVIS helper app（beta），可以讓 JARVIS 操控那台電腦，見[說明](#19-jarvis-helper-appbeta)。
 
 ### 步驟 9：接上其他服務（選配）
 
@@ -237,7 +242,7 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 | 11 | ACTIVITY | 對話和 JARVIS 做過的事 |
 | 12 | MARKETS | 台股、美股和短期預測 |
 | 13 | DEVICES | 每台主機每張顯示卡的使用率和記憶體 |
-| 14 | 齒輪、全螢幕 | 齒輪打開設定：置中、標籤、3D、粒子、系統檢查、Skills、MCP、視窗、重設版面、網格；旁邊是全螢幕（桌面程式中間多一個板手，改連線設定） |
+| 14 | 齒輪、重新整理、全螢幕 | 齒輪打開設定：置中、標籤、3D、粒子、系統檢查、Skills、MCP、視窗、網格（桌面程式多一個連線設定）。介面有新版時 ↻ 會亮，按下去才更新 |
 | 15 | 輸入列 | 打字、附檔案、切換助理、手勢控制；最右邊的紙飛機是送出 |
 
 ### 2. 說話和打字
@@ -329,7 +334,7 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 |---|---|---|
 | <img src="docs/screenshots/session-slash.jpg" alt="session 視窗的斜線選單"> | <img src="docs/screenshots/session-skill.jpg" alt="選這個 session 要用的技能"> | <img src="docs/screenshots/session-kill.jpg" alt="kill 前的確認視窗"> |
 
-**送錯了怎麼辦**：送出後一分鐘內按 Esc，它會停下來，剛剛那段字放回輸入框，改好再送。它做到一半想叫它停，按輸入框旁紅色的「停止」或打 `/stop`。
+**送錯了怎麼辦**：送出後一分鐘內按 Esc，它會停下來，剛剛那段字放回輸入框，改好再送。它做到一半想叫它停，按送出鈕右邊的紅色停止鈕或打 `/stop`。
 
 **叫出之前的話**：在輸入框按 ↑，會一則一則往回找你跟它說過的話，↓ 往回走。
 
@@ -343,15 +348,24 @@ PROJECTS 把 session 照專案分好。點一個專案，可以看摘要、每�
 
 <img src="docs/screenshots/project-page.jpg" alt="專案頁面" width="760">
 
-同一個專案常有幾個 session 同時在改。專案頁面最下面，每個資料夾可以選一種分開的方式：
+按 PROJECTS 標題旁的「＋」新增專案。名稱旁的筆可以改名。
 
-| 選項 | 做什麼 |
-|---|---|
-| project tree | 共用同一個資料夾；兩個 session 同時改到同一個檔案時，後來的才去自己的 worktree。每一輪做完自動 commit（只在本機），沒有衝突就自動合併回來 |
-| git worktree | 每個 session 都在自己的 worktree 改，合併由你決定（見下一節） |
-| 未選擇 | 不檢查 |
+#### JARVIS, take over
 
-要先在那台電腦裝一次：把 `scripts/jarvis-tree` 複製到 `~/.local/bin/`，執行 `jarvis-tree install`。它會在那台的 `~/.claude/settings.json` 加上 hook（會先備份）。
+<img src="docs/jarvis-take-over.jpg" alt="JARVIS, take over" width="480">
+
+把整個專案交給 Jarvis，它分給幾個 session 同時做。
+
+1. 在專案頁面打開「Jarvis, take over」，寫這次要做什麼（空著就照摘要裡還沒做完的事），選在哪一台做和專案的資料夾，按「擬計畫」
+2. Jarvis 列出每個角色要做什麼、能改哪些檔案、用哪個模型。你可以直接改、新增或移除角色
+3. 按「開工（N 個 session）」才會開 session。每個 session 只能改自己範圍裡的檔案；需要別的角色配合時由 Jarvis 轉達
+4. 做完、卡住或要你決定時會通知你，進度記進專案摘要。關掉開關後，session 不會被關掉，只是不再受範圍限制
+
+<img src="docs/screenshots/takeover.jpg" alt="Jarvis 擬好的分工計畫" width="640">
+
+同時開好幾個 session 會比較花 token。專案當天的用量超過一週額度的 1/7（估計值）會提醒一次，但不會自己停。
+
+只支援 Linux（含 WSL）主機，每台先裝一次：把 `scripts/jarvis-takeover` 複製到 `~/.local/bin/`，執行 `jarvis-takeover install`。它會在那台的 `~/.claude/settings.json` 加上 hook（會先備份）；之前裝過 `jarvis-tree` 的會一起換掉。每個 session 做完一輪會自動 commit 自己改的檔案（只在本機，不會 push）。
 
 ### 7. Worktree
 
@@ -395,8 +409,7 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 |---|---|
 | `/settings` | 打開右下角的設定 |
 | `/windows` | 選要顯示哪些框 |
-| `/layout` | 重設版面：所有框、圓環和視窗回到預設位置（會先問一次） |
-| `/mercury` | Mercury 模式，再打一次換回來（只有 Jarvis 有） |
+| `/mercury` | Mercury 模式（加強效能版，比較吃 GPU），再打一次換回來（只有 Jarvis 有） |
 | `/mcp` | 外部工具（MCP）面板 |
 | `/fullscreen` | 全螢幕，再打一次退出 |
 | `/3d`、`/particles`、`/grid`、`/glow`、`/labels` | 開關 3D 視角、粒子、網格、發光、標籤 |
@@ -436,7 +449,9 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 用說的設定就好，也可以打 `/callme`。
 
-### 13. 手勢控制
+### 13. 手勢控制（beta）
+
+> **Beta**：還在測試，光線、鏡頭角度不同時可能會認錯。
 
 按輸入列的手掌圖示，用鏡頭控制畫面。影像只在你的電腦上處理，不會上傳。
 
@@ -463,13 +478,12 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 - 按住框的標題約 0.2 秒，它會浮起來，拖到想要的位置。時鐘和天氣按住本身就能拖
 - 圓環：按下後馬上拖是移動，按住不動是說話
-- 每個框的右下角可以拖曳改大小
-- 開「網格」（或打 `/grid`）後，拖曳和改大小都會對齊格線。格線畫在最底層，從螢幕正中間往外排
-- 齒輪裡的「重設版面」（或打 `/layout`）全部回到預設位置
+- 每個框的右下角可以拖曳改大小；拖單邊就只改寬或只改高
+- 開「網格」（或打 `/grid`）後，拖曳和改大小都會對齊格線。格線畫在最底層，從螢幕正中間往外排；按 Esc 關掉
 
 <img src="docs/screenshots/layout-grid.jpg" alt="開著網格拖曳一個框" width="860">
 
-跳出來的視窗也都能拖曳標題移動、拖右下角改大小，在標題點兩下會回到預設位置。按 F11、齒輪裡的「全螢幕」或打 `/fullscreen` 進入全螢幕，再打一次退出。
+跳出來的視窗也都能拖曳標題移動、拖右下角改大小，在標題點兩下會回到預設位置。按 F11、Alt+Enter、齒輪裡的「全螢幕」或打 `/fullscreen` 進入全螢幕，再打一次退出。
 
 不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，把開關關掉就會藏起來，「全部顯示」一次打開。每台裝置各自記住，空出來的位置可以直接把別的框拖過去。
 
@@ -482,6 +496,8 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 <img src="docs/screenshots/system-check.jpg" alt="系統檢查結果" width="420">
 
 齒輪裡的「粒子」（或 `/particles`）可以換成這張圖的樣子，省一點效能。
+
+**問它自己**：說「你怎麼了」「剛才為什麼失敗」「最近更新了什麼」，JARVIS 會先自我檢查再回答，包括最近 24 小時的錯誤在哪個檔案哪一行。設定了 `DEV_TALK_SESSION` 時，它可以把問題交給開發它的 session（送出前會先問你）。網頁本身的錯誤它看不到，請描述或附截圖。
 
 ### 16. 手機版
 
@@ -507,10 +523,12 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 ### 17. Mercury 模式
 
-Jarvis 的另一種畫面：黑白的操作台，只留工作用得到的框（Sessions、Projects、Devices、Activity、音樂、圓環），特效比較少，動得比較順。中間的線球是 Jarvis 的神經網路，它說話時訊號會沿著線傳出去。
+**Mercury 是加強效能版的 Jarvis，但會比較吃 GPU 效能。** 它是黑白的操作台，只留工作用得到的框（Sessions、Projects、Devices、Activity、音樂、圓環），動得更順。中間的線球是 Jarvis 的神經網路，它說話時訊號會沿著線傳出去。
 
 <img src="docs/screenshots/desktop-mercury.jpg" alt="Mercury 模式" width="860">
 
+- **適合誰**：開著介面的那台電腦有獨立顯示卡時建議用。用內建顯示、筆電沒插電，或顯示卡正在跑別的工作時，用一般的 Jarvis 畫面就好
+- 吃的是**開著介面的那台電腦**的 GPU，不是跑 JARVIS 的主機
 - **進入和離開**：按住輸入列的 JARVIS 按鈕約 2 秒（按鈕會變色、抖一下），或打 `/mercury`；再做一次就換回來
 - 只有 Jarvis 有。切到 Rebekah 時會先回到一般畫面，切回 Jarvis 再恢復
 - **Last task**：上一件交代的事每一步花了多久（語音辨識、挑技能、思考、每個工具、回答）
@@ -532,6 +550,19 @@ JARVIS 可以接上你自己的 MCP server，用它提供的工具。按齒輪�
 - server 沒開也沒關係，JARVIS 照常運作，等它開了下一輪自動接上
 - server 跑在 Windows、JARVIS 跑在 WSL 時，在 `data/mcp.json` 那個 server 的設定加上 `"windows": true`
 
+### 19. JARVIS helper app（beta）
+
+> **Beta**：還在測試，操作時請在旁邊看著。
+
+裝在你自己的 Windows 電腦上的小程式（`desktop/home_helper.py`），讓 JARVIS 幫你操作那台電腦的瀏覽器和滑鼠鍵盤。例如說「在我的電腦打開這個網頁，幫我找價格」。
+
+- **安裝**：點兩下 `desktop/install_home_helper.bat`，桌面會多一個「JARVIS Control」捷徑。電腦要有 Chrome 和 Python
+- **連線**：電腦要跟 JARVIS 在同一個 Tailscale／NetBird 網路。第一次執行後，在 `%APPDATA%\JarvisDesktop\helper.json` 的 `allow` 填 JARVIS 那台的 IP，只有名單裡的位址能連
+- **預設關閉**：在視窗上按「允許操控」才會接受指令
+- **馬上停下來**：按「停止」、關掉視窗、按 Ctrl+Alt+Shift+F12，或把滑鼠甩到螢幕左上角
+- 平常用 JARVIS 專用的 Chrome 設定檔，沒有你的登入；你明確要求時，才會用你自己的 Chrome 開網址
+- 登入、付款、送出表單、刪除這類動作，會先跳確認卡片問你
+
 ## 更新
 
 ```bash
@@ -545,9 +576,9 @@ cd jarvis && ./scripts/update.sh
 - **第一次從 1.0 升級**：那一版還沒有這個指令，先 `git pull`，再 `pip install -r requirements.txt`，然後重啟，之後就能用上面的方式
 - 不是用 `git clone` 裝的：到 Releases 下載 `JARVIS-update-*.tar.gz`，解壓縮後執行 `bash <那個資料夾>/scripts/update.sh <你的 jarvis 資料夾>`
 - Windows 桌面程式要在那台電腦另外更新：到 Releases 下載 `JARVIS-desktop-update.zip`，解壓縮後點兩下 `update_desktop.bat`
-- 自己改了 `jarvis/` 裡的程式：JARVIS 會跳卡片問什麼時候重啟（現在、幾分鐘後、幾點）；只改介面（`jarvis/ui/`）不用重啟。用 `scripts/run_forever.sh` 啟動、而且這個資料夾有用 git 管理時，新版起不來會自動退回上一個能啟動的版本，新版留在一個分支上
+- 自己改了 `jarvis/` 裡的程式：JARVIS 會跳卡片問什麼時候重啟（現在、幾分鐘後、幾點），重啟好了會通知你更新了什麼；只改介面（`jarvis/ui/`）不用重啟。用 `scripts/run_forever.sh` 啟動、而且這個資料夾有用 git 管理時，新版起不來會自動退回上一個能啟動的版本，新版留在一個分支上
 
-每一版改了什麼：[CHANGELOG.md](CHANGELOG.md)
+每一版改了什麼、跟舊版的差別：[CHANGELOG.md](CHANGELOG.md)
 
 ## 目錄
 
@@ -562,10 +593,12 @@ jarvis/            主程式
   session_alerts.py、live.py、sessions.py   監看和操作 Claude Code session
   mcpext.py        外部 MCP server
   restart.py       改了程式後問什麼時候重啟
-  treemode.py      每個專案選 project tree 或 git worktree
+  takeover.py      Jarvis, take over：把專案分給幾個 session
+  diag.py          自我檢查、收集自己的錯誤
+  ARCHITECTURE.md  各部分的組成、什麼症狀先看哪裡
   timing.py        上一個任務每一步花的時間
 desktop/           Windows 桌面 App、家用電腦操控小程式
-scripts/           啟動、更新、登入、下載模型、jarvis-tree（裝在各台電腦，分開同時改的 session）
+scripts/           啟動、更新、登入、下載模型、jarvis-takeover（裝在各台主機，讓每個 session 只改自己範圍的檔案）
 data/              執行時的私人資料（不進版本控制，只有 skills/ 例外）
 models/            語音模型（不進版本控制）
 ```

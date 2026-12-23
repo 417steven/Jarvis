@@ -17,7 +17,7 @@ import sys
 
 import uvicorn
 
-from . import lifecycle, server, sessions
+from . import diag, lifecycle, server, sessions
 from .approvals import broker
 from .config import settings
 from .events import bus
@@ -78,6 +78,7 @@ async def main() -> int:
     except lifecycle.AlreadyRunning as e:
         log.warning("%s；這台待命", e)
         return EXIT_STANDBY
+    diag.install()  # 收自己的錯誤：要在任何 uvicorn server 之前
 
     tg = None
     if settings.telegram_enabled:
@@ -227,9 +228,11 @@ async def main() -> int:
     tasks.append(asyncio.create_task(callrules.run(session_report)))  # 主人自訂的電話規則
     from . import skillsync
     tasks.append(asyncio.create_task(skillsync.watch()))  # 勾了「Session 也用」的 skill 同步到各台的 Claude Code
-    from . import restart, treemode
-    tasks.append(asyncio.create_task(treemode.watch(server.notify)))  # 自動合併了什麼、哪個沒合併
+    tasks.append(asyncio.create_task(diag.watch(server.notify)))  # 自己一直出錯：通知主人
+    from . import restart
     tasks.append(asyncio.create_task(restart.watch(server.notify, lambda: api.started)))  # 程式改了：問主人什麼時候重啟
+    from . import takeover
+    tasks.append(asyncio.create_task(takeover.watch()))  # Jarvis 接管的專案：補送轉達、用量警告
     tasks.append(asyncio.create_task(alerts.run()))  # 定時提醒、行程前提醒  # 先把本地語音模型載入，第一次說話才不會等
     try:
         await api.serve()  # Ctrl+C / SIGTERM 會讓這行結束
@@ -244,6 +247,7 @@ async def main() -> int:
             await tg.updater.stop()
             await tg.stop()
             await tg.shutdown()
+        diag.errors.save()
         lifecycle.release()
         log.info("JARVIS 已正常關閉")
     return 0

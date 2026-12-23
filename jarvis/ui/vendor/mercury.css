@@ -60,7 +60,7 @@ html.mercury .jp .hd > span:first-child { display: inline-block; text-transform:
 html.mercury .jp .hd > span:first-child::first-letter { text-transform: uppercase; }
 html.mercury .jp .hd .n { font: 400 12px/1 var(--mono); letter-spacing: 0; color: var(--m-t3); text-transform: none; padding-right: 6px; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html.mercury .jp .hd button { white-space: nowrap; flex: none; height: 26px; padding: 0 10px; font: 500 12px/1 var(--sans); letter-spacing: 0; }
-html.mercury .jp .hd .spAdd { width: 26px; height: 26px; padding: 0; margin: -4px 0; }   /* 「＋」是正方形的小鈕：上一行的左右內距會把加號擠歪 */
+html.mercury .jp .hd .spAdd { width: 25px; height: 25px; padding: 0; margin: -4px 0; }   /* 「＋」是正方形的小鈕：上一行的左右內距會把加號擠歪 */
 html.mercury .jp .bd { padding: 6px 12px 10px; }
 html.mercury .wgr .se { right: 4px; bottom: 4px; opacity: .5; }
 
@@ -153,9 +153,8 @@ html.mercury #mcbar { display: flex; position: fixed; z-index: 30; left: 0; righ
 @media (max-width: 1500px) { #mcbar .s[data-k="nodes"] { display: none; } }
 @media (max-width: 1180px) { #mcbar .s[data-k="brain"] { display: none; } }
 
-/* 時間、齒輪、全螢幕、板手：收進狀態列右邊 */
-html.mercury #clock { z-index: 31; left: auto; top: 10px; right: 116px; text-align: right; display: flex; flex-direction: column-reverse; gap: 2px; }
-html.mercury:has(#wrenchBtn:not([hidden])) #clock { right: 160px; }
+/* 時間、齒輪、重新整理、全螢幕：收進狀態列右邊 */
+html.mercury #clock { z-index: 31; left: auto; top: 10px; right: 160px; text-align: right; display: flex; flex-direction: column-reverse; gap: 2px; }
 html.mercury #clock .time { font: 500 14px/20px var(--mono); letter-spacing: 0; color: var(--m-t1); }
 html.mercury #clock .time small { font-size: 14px; font-weight: 500; color: var(--m-t3); opacity: 1; margin-left: 0; }
 html.mercury #clock .date { font: 400 11px/14px var(--sans); letter-spacing: 0; color: var(--m-t3); opacity: 1; margin: 0; padding: 0; }
@@ -223,7 +222,7 @@ html.mercury #hud .spin.fast .ring { stroke-width: 2px !important; }
 html.mercury #hud .mark, html.mercury #hudBtn > circle[fill^="url"] { display: none; }
 html.mercury #hudBtn > circle.ring[r="89"] { stroke-width: 2.5px !important; stroke-opacity: .38 !important; }   /* 最外面那圈刻度：細一點、淡一點 */
 html.mercury #hud .back { fill: var(--m-card); stroke: rgba(255, 255, 255, .12); stroke-width: 1; }
-html.mercury #hud .core { fill: var(--m-t1); font: 500 11px var(--sans); letter-spacing: 0; }
+html.mercury #hud .core { fill: var(--m-t1); font: 500 11px var(--sans); letter-spacing: 0; transform: translateY(4.4px); }   /* 字的上下正中間對準圓心（95,95）；提示那行出現時在它下面 */
 html.mercury #hud .hint { fill: var(--m-t3); font: 400 6.4px var(--sans); letter-spacing: .02em; text-transform: lowercase; }
 html.mercury #hudUse #useWk { stroke: #ededed !important; }                     /* 外圈兩條用量：外白內灰，不用綠黃橘紅 */
 html.mercury #hudUse #use5h { stroke: #8f8f94 !important; }
@@ -251,6 +250,7 @@ html.mercury :is(#setp, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd >
 html.mercury :is(#setp, :is(#prjp,.prjp), #wtp, #sklp, #nsp, #wpk, #mcpp) .whd > span:first-child::first-letter { text-transform: uppercase; }
 html.mercury :is(#scp,.scp) .m.you, html.mercury :is(#scp,.scp) .m.jarvis, html.mercury :is(#scp,.scp) .m.peer { border-radius: 12px 12px 4px 12px; background: var(--m-raise); }
 html.mercury :is(#scp,.scp) .m.jarvis, html.mercury :is(#scp,.scp) .m.peer { background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+html.mercury:root :is(#scp,.scp) { filter: none; --g-blur: blur(4px) saturate(.4) brightness(.74); } html.mercury :is(#scp,.scp) > :not(.cb) { filter: saturate(.3); }   /* session 視窗：輸入那一排不壓淡，停止鈕才是紅的（主人 2026-12-24） */
 html.mercury :is(#scp,.scp) canvas { filter: grayscale(1) brightness(1.25); }   /* session 視窗的語音小球 */
 html.mercury .appr { filter: saturate(.75); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .1), 0 0 0 .5px rgba(0, 0, 0, .6), 0 16px 36px -12px rgba(0, 0, 0, .75) !important; }   /* 決策卡片：維持深紅（主人要的），只壓淡一點 */
 html.mercury ::selection { background: rgba(255, 255, 255, .26); }

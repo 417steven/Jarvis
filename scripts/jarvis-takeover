@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""「Jarvis, take over」：Jarvis 把一個專案分給好幾個 Claude session，每個只能改自己範圍裡的檔案。
+
+  jarvis-takeover lanes <資料夾>     從 stdin 讀分工（JSON）：{"project": 名稱, "roles": {session id: {"role": 角色, "paths": [範圍…]}}}
+  jarvis-takeover clear <資料夾>     結束分工（還是每一輪自動 commit）
+  jarvis-takeover keep <資料夾>      不分工，只要每一輪自動 commit
+  jarvis-takeover off <資料夾>       完全不管這個資料夾
+  jarvis-takeover tree <資料夾>      這個專案有哪些資料夾、各有幾個檔案（Jarvis 擬分工用）
+  jarvis-takeover find <session id>…  這些 session 實際在改哪些 git 專案（讀它們的紀錄）
+  jarvis-takeover status | json      現在管哪些資料夾、誰負責什麼
+  jarvis-takeover install            在這台裝上 hook（~/.claude/settings.json，會先備份）；舊的 jarvis-tree 會換掉
+
+規則：
+- 有分工的資料夾：名單裡的 session 只能改自己範圍裡的檔案（git 忽略的檔案不管）。改到範圍外會被擋下，並告訴它這個檔案是誰的、
+  要怎麼請 Jarvis 轉達。不在名單裡的 session（使用者自己開的）不受限制。
+- 名單裡的 session 不能 git add -A、commit -a、stash、reset --hard、換分支（會動到別人的檔案）。
+  不在名單裡的：別的 session 有還沒 commit 的改動時，也不能下這些指令。
+- 每一輪做完，自動 commit 自己改的檔案（只在本機，不 push）。
+- 資料夾裡有 JARVIS 的程式（jarvis/main.py）時，擋掉自己重啟 JARVIS 的指令。
+
+範圍的寫法（相對於專案資料夾）：「ui/」整個資料夾、「README.md」單一檔案、「docs/*.md」萬用字元（* 不跨資料夾，** 才會）、「**」全部。
+由 ~/.claude/settings.json 的 hook 呼叫（jarvis-takeover hook）。hook 出錯一律放行，不會卡住 session。
+shortcut：Bash 只看得到指令裡直接寫出來的檔名（$變數、別的腳本裡面改的看不到）。
+"""
+import fcntl
+import getpass
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+HOME = Path(os.environ.get("JARVIS_TAKEOVER_HOME") or Path.home() / ".claude")  # 測試時換掉
+STATE = HOME / "takeover.json"
+OLD = HOME / "project-tree.json"  # 舊的 jarvis-tree 留下的
+SESSIONS = HOME / "sessions"
+RECENT = 3600
+KEEP = 86400
+WT = ".claude/worktrees"
+SHARE = {"bgIsolation": "none", "baseRef": "head"}  # 這個專案的背景 session 不要各開 worktree：要在同一個資料夾裡分工
+
+
+@contextmanager
+def locked(name):
+    with open(f"{STATE}.{name}", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def state():
+    """讀出來、改完寫回去；同時只有一個程式能改。"""
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    with locked("lock"):
+        try:
+            d = json.loads(STATE.read_text("utf-8"))
+        except FileNotFoundError:
+            d = {}
+        for k in ("roots", "claims", "pending", "told"):
+            d.setdefault(k, {})
+        d.setdefault("events", [])
+        before = json.dumps(d)
+        yield d
+        if json.dumps(d) != before:
+            tmp = STATE.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), "utf-8")
+            tmp.replace(STATE)
+
+
+def who_am_i(root):
+    """這台沒設定 git 名稱時，commit 用「使用者名稱@localhost」（只在本機）。"""
+    if subprocess.run(["git", "-C", str(root), "var", "GIT_COMMITTER_IDENT"], capture_output=True).returncode == 0:
+        return []
+    me = getpass.getuser()
+    return ["-c", f"user.name={me}", "-c", f"user.email={me}@localhost"]
+
+
+def run_git(root, *args):
+    me = who_am_i(root) if args[0] == "commit" else []
+    return subprocess.run(["git", "-C", str(root), "-c", "core.quotePath=false", *me, *args], capture_output=True, text=True, timeout=30,
+                          env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_EDITOR": "true"})
+
+
+def git(root, *args):
+    r = run_git(root, *args)
+    return r.stdout.rstrip() if r.returncode == 0 else None
+
+
+def root_of(path, roots):
+    """這個路徑屬於哪個管理中的專案；在 worktree 裡的不算。"""
+    for r in roots:
+        if (path == r or path.startswith(r + "/")) and not path.startswith(f"{r}/{WT}/"):
+            return r
+    return None
+
+
+def dirty(root):
+    """還沒 commit 的檔案（相對路徑）。改名的算新舊兩個名字。"""
+    parts, out = (run_git(root, "status", "--porcelain", "-z", "-uall").stdout or "").split("\0"), set()
+    while parts:
+        x = parts.pop(0)
+        if len(x) > 3:
+            out.add(x[3:])
+            if x[0] in "RC" and parts:
+                out.add(parts.pop(0))
+    return out
+
+
+def alive():
+    """正在工作的 session：{id: 名稱}。"""
+    out = {}
+    try:
+        here = os.readlink("/proc/self/ns/pid")
+    except OSError:
+        here = ""
+    for f in SESSIONS.glob("*.json"):
+        try:
+            s = json.loads(f.read_text("utf-8"))
+            if s.get("status") in ("busy", "waiting", "shell"):
+                if str(s.get("pidDomain") or here).endswith(here):  # 共用家目錄的別台：看不到它的 process，照它寫的狀態
+                    os.kill(int(s["pid"]), 0)
+                out[s["sessionId"]] = s.get("name") or s["sessionId"][:8]
+        except (OSError, ValueError, KeyError):
+            pass
+    return out
+
+
+def holders(d, me):
+    """別的 session 一小時內改過、它還在工作的檔案：{路徑: 名稱}。"""
+    now, live = time.time(), alive()
+    return {p: live[s] for p, who in d["claims"].items() for s, t in who.items() if s != me and s in live and now - t < RECENT}
+
+
+# ---------- 範圍 ----------
+def glob_rx(p):
+    return re.compile("".join(".*" if t == "**" else "[^/]*" if t == "*" else "[^/]" if t == "?" else re.escape(t) for t in re.split(r"(\*\*|\*|\?)", p)) + r"\Z")
+
+
+def match(rel, pats):
+    for p in pats or []:
+        p = str(p).strip().lstrip("./")
+        if p.endswith("/**"):
+            p = p[:-2]
+        if p in ("**", "*"):
+            return True
+        if not p:
+            continue
+        if p.endswith("/"):
+            if rel.startswith(p):
+                return True
+        elif rel == p or rel.startswith(p + "/") or glob_rx(p).match(rel):
+            return True
+    return False
+
+
+def lane_note(d, root, sid, path):
+    """名單裡的 session 改到範圍外：回傳要跟它說的話；可以改就回 None。"""
+    v = d["roots"][root]
+    me = (v.get("roles") or {}).get(sid)
+    rel = os.path.relpath(path, root)
+    if not me or match(rel, me.get("paths")):
+        return None
+    if v["git"] and run_git(root, "check-ignore", "-q", path).returncode == 0:
+        return None  # 快取、log、建置產物：不分
+    who = next((r["role"] for s, r in v["roles"].items() if s != sid and match(rel, r.get("paths"))), "")
+    d["events"] = [*d["events"], {"t": time.time(), "kind": "denied", "root": root, "sid": sid, "role": me["role"], "path": rel, "owner": who}][-60:]
+    return (f"沒有執行：{rel} 不在你的範圍。這個專案由 Jarvis 分工（使用者開的「Jarvis, take over」），你是「{me['role']}」，只能改：{'、'.join(me.get('paths') or [])}。"
+            + (f"這個檔案屬於「{who}」。" if who else "這個檔案還沒有分給任何角色。")
+            + f"要改它：在這一輪最後的回覆裡單獨寫一行「給 {who or 'Jarvis'}：要改什麼、為什麼」，Jarvis 會轉過去；你先做自己範圍裡的事。"
+              "只是要讀它不受限制。不要改用別的指令繞過，也不要開 worktree。")
+
+
+# ---------- 看 Bash 指令 ----------
+def bases(cmd, cwd):
+    """指令可能在哪些資料夾裡跑：目前的、cd 過去的、git -C 指定的。"""
+    out = [cwd]
+    for m in re.finditer(r"(?:\bcd|\bgit\s+-C)\s+[\"']?([^\s\"';&|]+)", cmd):
+        out.append(os.path.normpath(os.path.join(out[-1], os.path.expanduser(m[1].replace("$HOME", "~")))))
+    return out
+
+
+def mentioned(cmd, cwd, roots):
+    """指令裡寫到的專案檔案：{路徑: 指令裡的寫法}。"""
+    out, bs = {}, [*bases(cmd, cwd), *(r for r in roots if re.search(re.escape(r) + r"/?(?![\w./-])", cmd))]
+    for tok in list(dict.fromkeys(re.findall(r"[\w@%+=,./~-]*[./][\w@%+=,./~-]+", cmd)))[:400]:
+        t = tok.split("=")[-1]
+        for b in bs:
+            p = os.path.normpath(os.path.join(b, os.path.expanduser(t)))
+            if root_of(p, roots) and not os.path.isdir(p) and os.path.isdir(os.path.dirname(p)):
+                out.setdefault(p, t)
+    return out
+
+
+def writes(cmd, tok):
+    """這個指令看起來會不會改 tok 這個檔案。"""
+    t = re.escape(tok)
+    if re.search(rf">\|?\s*[\"']?{t}(?![\w./-])", cmd):
+        return True
+    if re.search(r"\b(python[\d.]*|node|perl|ruby)\b", cmd) and re.search(
+            r"write_text|write_bytes|\.write\(|writeFile|open\([^)]*[\"'][wa]b?\+?[\"']", cmd):
+        return True
+    for seg in re.split(r"[\n;|&]+", cmd):
+        if tok in seg and (re.search(r"\b(sed|perl)\b.*\s(-[a-zA-Z]*i|--in-place)", seg) or re.search(r"\b(tee|rm|mv|truncate|patch|touch)\b", seg)
+                           or re.search(r"\bgit\b.*\b(checkout|restore|apply|rm|mv)\b", seg)
+                           or re.search(rf"\b(cp|install|ln)\b.*\s[\"']?{t}[\"']?\s*$", seg)):
+            return True
+    return False
+
+
+_GIT = r"\bgit\b(?:\s+-[cC]\s+\S+)*\s+"
+SWEEP = re.compile(_GIT + r"(?:add\s+(?:-\w*[Au]\w*|--all|--update|\.(?=\s|$|[;&|]))|commit\s+(?:\S+\s+)*?(?:-[b-zB-Z]*a\w*|--all)(?=\s|$))")
+WIPE = re.compile(_GIT + r"(?:stash(?!\s+(?:list|show))|reset\s+--(?:hard|merge|keep)|clean\s+-|switch\b|checkout\b(?!.*\s--\s)|restore\s+\.(?=\s|$)|worktree\s+add\b)")
+RESTART = re.compile(r"\bsystemctl\b[^\n;|&]*\b(?:restart|stop|kill|try-restart)\b[^\n;|&]*\bjarvis\b|update\.sh\s+--restart|\bp?kill\b[^\n;|&]*jarvis\.main")
+TO_FILE = re.compile(r"\b(?:cat|tee)\b[^\n]*<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2(?=\n|$)", re.S)  # 只是把文字寫進檔案，不是在執行
+
+
+# ---------- hook ----------
+def pre(d, h, sid, cwd):
+    """要擋就回傳原因；不擋回 None。"""
+    roots, inp = list(d["roots"]), h.get("tool_input") or {}
+    if h["tool_name"] != "Bash":
+        p = os.path.normpath(os.path.join(cwd, inp.get("file_path") or inp.get("notebook_path") or ""))
+        r = root_of(p, roots)
+        if not r:
+            return None
+        if why := lane_note(d, r, sid, p):
+            return why
+        watch(d, h, sid, [p])
+        return None
+    cmd = str(inp.get("command") or "")
+    if RESTART.search(TO_FILE.sub("", cmd)) and (jv := next((r for r in roots if os.path.isfile(f"{r}/jarvis/main.py")), None)):
+        return (f"沒有執行：JARVIS 不要自己重啟（使用者的規則）。改動 commit 之後（這一輪結束會自動 commit），JARVIS 會跳小卡讓使用者選什麼時候重啟。"
+                f"只有使用者在這次對話裡明確說「現在重啟」，才執行：cd {jv} && $(ls .venv-$(hostname)/bin/python .venv/bin/python 2>/dev/null | head -1) -m jarvis.restart now")
+    files = mentioned(cmd, cwd, roots)
+    for p, tok in files.items():
+        if writes(cmd, tok) and (why := lane_note(d, root_of(p, roots), sid, p)):
+            return why + "（只是要讀這個檔案的話，把讀的部分分開成一個指令。）"
+    here = next((r for b in reversed(bases(cmd, cwd)) if (r := root_of(b, roots))), None)
+    if here and (SWEEP.search(cmd) or WIPE.search(cmd)):
+        how = ("你改的檔案每一輪結束會自動 commit；要自己 commit 的話，git add 和 git commit 後面用 -- 指定你的檔名。" if SWEEP.search(cmd)
+               else "不要換分支、stash、開 worktree 或還原整個資料夾；只還原自己的檔案用 git checkout -- 檔名。")
+        if sid in (d["roots"][here].get("roles") or {}):
+            return "沒有執行：這個專案由 Jarvis 分工，別的 session 也在同一個資料夾裡改，這個指令會動到它們的檔案。" + how
+        held, changed = holders(d, sid), {f"{here}/{x}" for x in dirty(here)} if d["roots"][here]["git"] else set()
+        theirs = [f"{os.path.relpath(p, here)}（{n}）" for p, n in held.items() if p in changed]
+        if theirs:
+            return f"沒有執行：別的 session 正在改 {'、'.join(theirs[:8])}，還沒 commit，這個指令會動到它們。" + how
+    watch(d, h, sid, list(files))
+    return None
+
+
+def watch(d, h, sid, files):
+    """先記下現在的修改時間：跑完真的有變才算這個 session 改的（被權限擋下、改失敗的不算）。"""
+    if files:
+        d["pending"][h.get("tool_use_id") or sid] = {"t": time.time(), "files": {p: mtime(p) for p in files}}
+
+
+def hint(d, sid):
+    """第一次改到管理中的 git 專案時，告訴 session 一次規則。"""
+    r = next((root_of(p, d["roots"]) for p, w in d["claims"].items() if sid in w), None)
+    if not r or not d["roots"][r]["git"] or f"hint:{sid}" in d["told"]:
+        return None
+    d["told"][f"hint:{sid}"] = time.time()
+    return (f"{r}：這一輪結束時，你改過的檔案會自動 commit 到本機（用你最後一則訊息的第一句當說明）。"
+            "想要更清楚的說明，就自己先 git commit -m '一句話寫改了什麼' -- 你改的檔案；不要加 AI 署名，不要 push。"
+            + ("JARVIS 需要重啟時會自己跳小卡問使用者，不要自己重啟。" if os.path.isfile(f"{r}/jarvis/main.py") else ""))
+
+
+def mtime(p):
+    try:
+        return os.stat(p).st_mtime_ns
+    except OSError:
+        return 0
+
+
+def post(d, h, sid):
+    """跑完：前後修改時間不一樣的，就是這個 session 改的。"""
+    for p, was in (d["pending"].pop(h.get("tool_use_id") or sid, None) or {}).get("files", {}).items():
+        if mtime(p) != was and not os.path.isdir(p):
+            d["claims"].setdefault(p, {})[sid] = time.time()
+
+
+def hook():
+    h = json.load(sys.stdin)
+    if not STATE.exists():
+        return
+    if h["hook_event_name"] == "Stop":
+        return stop(h)
+    out = {}
+    with state() as d:
+        if not d["roots"]:
+            return
+        sid, cwd, old = h["session_id"], h.get("cwd") or "/", time.time() - KEEP
+        if h["hook_event_name"] == "PreToolUse":
+            if why := pre(d, h, sid, cwd):
+                out = {"permissionDecision": "deny", "permissionDecisionReason": why}
+        else:
+            post(d, h, sid)
+            if note := hint(d, sid):
+                out = {"additionalContext": note}
+        d["claims"] = {p: k for p, w in d["claims"].items() if (k := {s: t for s, t in w.items() if t > old})}
+        d["pending"] = {k: v for k, v in d["pending"].items() if v["t"] > old}
+        d["told"] = {k: v for k, v in d["told"].items() if v > old - KEEP * 6}
+    if out:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": h["hook_event_name"], **out}}, ensure_ascii=False))
+
+
+# ---------- 每一輪做完：commit 自己改的 ----------
+def subject(text, files):
+    """commit 說明：最後一則訊息的第一句。"""
+    for line in (text or "").splitlines():
+        t = re.sub(r"^[\s#>*\-|\d.]+|[*`|]", "", line).strip()
+        if len(t) >= 4:
+            m = re.match(r".{3,}?[。！？!?](?=\s|$|[^\d])", t)
+            return (m[0].rstrip("。") if m else t)[:72]
+    return "更新 " + "、".join(files[:4])
+
+
+def commit(root, files, msg):
+    """只 commit 這幾個檔案。回傳錯誤訊息，成功是空字串。"""
+    new = [f for f in files if os.path.lexists(os.path.join(root, f))]  # 刪掉的不用 add，add 反而會失敗
+    a = run_git(root, "add", "--", *new) if new else None
+    c = run_git(root, "commit", "-q", "--no-verify", "-m", msg, "--", *files) if a is None or a.returncode == 0 else a
+    return "" if c.returncode == 0 else (c.stderr or c.stdout).strip()[-300:] or f"代碼 {c.returncode}"
+
+
+def stop(h):
+    sid, msg = h["session_id"], h.get("last_assistant_message") or ""
+    with state() as d:
+        roots = {r: dict(v) for r, v in d["roots"].items()}
+        mine = [p for p, w in d["claims"].items() if sid in w]
+    for r, v in roots.items():  # 過渡：舊的 jarvis-tree 送去 worktree 改的 session。這裡不自動合併，請它自己合併一次；tree-* 都清掉後這段可以刪
+        w = str(Path(r, WT, f"tree-{sid[:8]}"))
+        if not v["git"] or not os.path.isdir(w):
+            continue
+        if left := sorted(dirty(w)):
+            commit(w, left, subject(msg, left))
+        br, head = git(w, "symbolic-ref", "--short", "HEAD"), git(w, "rev-parse", "--short", "HEAD")
+        if not br or git(r, "rev-list", "--count", f"HEAD..{br}") in (None, "0") or h.get("stop_hook_active"):
+            continue
+        with state() as d:
+            if f"wt:{br}:{head}" in d["told"]:
+                continue
+            d["told"][f"wt:{br}:{head}"] = time.time()
+        print(json.dumps({"decision": "block", "reason": (
+            f"你在 worktree {w}（分支 {br}）的改動都 commit 了，但 project tree 已經停用（使用者要重做），不會再自動合併回主要資料夾。現在自己合併一次："
+            f"先在 worktree 裡 git merge {git(r, 'symbolic-ref', '--short', 'HEAD') or 'main'}，有衝突就解決並確認語法；再執行 git -C {r} merge --ff-only {br}。"
+            f"衝突不確定以誰為準就先問使用者，不要自己決定。合併完之後直接改 {r} 底下的檔案（不用再進 worktree），每一輪結束會自動 commit。不要 push。")}, ensure_ascii=False))
+        return
+    if not mine:
+        return
+    done, failed = [p for p in mine if not (r := root_of(p, roots)) or not roots[r]["git"]], []
+    with locked("git"):  # 同時只有一個在 commit
+        for r, v in roots.items():
+            own = [p for p in mine if root_of(p, [r])]
+            if not own or not v["git"]:
+                continue
+            changed = dirty(r)
+            files = [f for p in own if (f := os.path.relpath(p, r)) in changed]
+            role = ((v.get("roles") or {}).get(sid) or {}).get("role")
+            err = commit(r, files, (f"[{role}] " if role else "") + subject(msg, files)) if files else ""
+            if err:
+                failed.append({"t": time.time(), "kind": "failed", "root": r, "sid": sid, "role": role or "", "path": "、".join(files[:4]), "owner": "", "text": err})
+            else:
+                done += own
+    with state() as d:
+        for p in done:
+            d["claims"].get(p, {}).pop(sid, None)
+        d["events"] = [*d["events"], *failed][-60:]
+
+
+# ---------- 設定 ----------
+def top_of(folder):
+    root = str(Path(folder).expanduser().resolve())
+    if not os.path.isdir(root):
+        sys.exit(f"沒有這個資料夾：{root}")
+    top = git(root, "rev-parse", "--show-toplevel")
+    if top and top != root:
+        sys.exit(f"要給 git 專案的最上層：{top}")
+    return root, bool(top)
+
+
+def share(root, on):
+    """這個 git 專案的背景 session 要不要共用主要資料夾（不各開 worktree）。只動這個專案自己的 .claude/settings.local.json。"""
+    f = Path(root, ".claude/settings.local.json")
+    s = json.loads(f.read_text("utf-8")) if f.exists() else {}
+    w = {**{k: v for k, v in s.get("worktree", {}).items() if k not in SHARE}, **(SHARE if on else {})}
+    if w == s.get("worktree", {}):
+        return
+    s["worktree"] = w
+    if not w:
+        del s["worktree"]
+    if s:
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(json.dumps(s, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    else:
+        f.unlink(missing_ok=True)
+    ex = Path(root, git(root, "rev-parse", "--git-common-dir"), "info/exclude")
+    have = ex.read_text("utf-8") if ex.exists() else ""
+    add = [x for x in (f"/{WT}/", "/.claude/settings.local.json") if x not in have.splitlines()]
+    if on and add:
+        ex.parent.mkdir(exist_ok=True)
+        ex.write_text(have + ("" if not have or have.endswith("\n") else "\n") + "\n".join(add) + "\n", "utf-8")
+
+
+def switch(mode, folder):
+    root, is_git = top_of(folder)
+    lanes = None
+    if mode == "lanes":
+        lanes = json.load(sys.stdin)
+        roles = lanes.get("roles")
+        if not isinstance(roles, dict) or not roles or not all(
+                isinstance(r, dict) and str(r.get("role") or "").strip() and isinstance(r.get("paths"), list) and re.fullmatch(r"[0-9a-fA-F-]{8,64}", s) for s, r in roles.items()):
+            sys.exit("分工的格式不對：roles 要是 {session id: {role, paths}}")
+    if is_git:
+        share(root, mode != "off")
+    with state() as d:
+        old = d["roots"].pop(root, None) or {}
+        if mode != "off":
+            d["roots"][root] = {"git": is_git}
+        if mode == "lanes":
+            d["roots"][root].update(project=str(lanes.get("project") or "")[:60],
+                                    roles={s: {"role": str(r["role"])[:30], "paths": [str(p)[:200] for p in r["paths"]][:40]} for s, r in lanes["roles"].items()})
+            for s in lanes["roles"]:
+                d["told"].pop(f"hint:{s}", None)
+    what = {"lanes": f"分工給 {len((lanes or {}).get('roles', {}))} 個 session", "clear": "分工結束，每一輪還是自動 commit", "keep": "每一輪自動 commit，不分工", "off": "不管"}[mode]
+    print(f"{root}：{what}" + ("" if is_git or mode == "off" else "（不是 git，不會自動 commit）") + ("" if old or mode != "clear" else "（本來就沒有分工）"))
+
+
+def tree(folder):
+    """專案的資料夾和檔案數：{root, git, total, dirs: [[資料夾, 檔案數]…], files: [最上層的檔案…]}。"""
+    root, is_git = top_of(folder)
+    if is_git:
+        names = (git(root, "ls-files", "-co", "--exclude-standard") or "").splitlines()
+    else:
+        names = []
+        for base, ds, fs in os.walk(root):
+            ds[:] = [x for x in ds if not x.startswith(".") and x not in ("node_modules", "__pycache__", "venv")]
+            names += [os.path.relpath(os.path.join(base, f), root) for f in fs]
+            if len(names) > 6000:  # 不是專案的大資料夾：不用數完
+                break
+    n = {}
+    for f in names:
+        parts = f.split("/")
+        for depth in (1, 2):
+            if len(parts) > depth:
+                k = "/".join(parts[:depth]) + "/"
+                n[k] = n.get(k, 0) + 1
+    dirs = sorted(n.items(), key=lambda x: (x[0].count("/"), -x[1]))
+    keep = [x for x in dirs if x[0].count("/") == 1][:40]
+    keep += [x for x in dirs if x[0].count("/") == 2 and x[1] >= 3][:60]
+    print(json.dumps({"root": root, "git": is_git, "total": len(names), "dirs": sorted(keep), "files": sorted(f for f in names if "/" not in f)[:40]}, ensure_ascii=False))
+
+
+def find(sids):
+    """這些 session 都在改哪些 git 專案：[{root, n}]，多的在前。"""
+    n, tops = {}, {}
+
+    def top(p):
+        p = p.split(f"/{WT}/")[0]
+        if p not in tops:
+            q = p
+            while q not in ("/", "") and not os.path.exists(f"{q}/.git"):
+                q = os.path.dirname(q)
+            tops[p] = q if q not in ("/", "") and "/.claude/" not in q + "/" and "/tmp/" not in q + "/" else ""
+        return tops[p]
+
+    for sid in sids:
+        for f in (HOME / "projects").glob(f"*/{sid}.jsonl"):
+            with open(f, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"tool_use"' not in line:
+                        continue
+                    try:
+                        r = json.loads(line)
+                        use = [b for b in r["message"]["content"] if isinstance(b, dict) and b.get("type") == "tool_use"]
+                    except (ValueError, KeyError, TypeError):
+                        continue
+                    for b in use:
+                        i = b.get("input") or {}
+                        ps = bases(str(i["command"]), r.get("cwd") or "/") if b["name"] == "Bash" and i.get("command") else [i["file_path"]] if b["name"] in ("Edit", "Write") and i.get("file_path") else []
+                        for t in {t for p in ps if p.startswith("/") and (t := top(p))}:
+                            n[t] = n.get(t, 0) + 1
+    print(json.dumps([{"root": r, "n": c} for r, c in sorted(n.items(), key=lambda x: -x[1])[:6]], ensure_ascii=False))
+
+
+def dump():
+    with state() as d:
+        print(json.dumps({"roots": d["roots"], "events": d["events"]}, ensure_ascii=False))
+
+
+def status():
+    with state() as d:
+        if not d["roots"]:
+            print("沒有管理中的資料夾")
+        for r, v in d["roots"].items():
+            roles = v.get("roles") or {}
+            print(f"{r}：" + (f"分工中（{v.get('project') or ''}，{len(roles)} 個 session）" if roles else "每一輪自動 commit") + ("" if v["git"] else "；不是 git"))
+            for s, x in roles.items():
+                print(f"  {s[:8]}　{x['role']}　{'、'.join(x['paths'])}")
+
+
+def install():
+    """把 hook 加進這台的 Claude Code 設定；舊的 jarvis-tree 的 hook 換掉，它管的資料夾改成「每一輪自動 commit」。"""
+    p, bin_ = Path.home() / ".claude/settings.json", Path.home() / ".local/bin"
+    me = bin_ / "jarvis-takeover"
+    if Path(__file__).resolve() != me:
+        bin_.mkdir(parents=True, exist_ok=True)
+        tmp = me.with_suffix(".new")
+        shutil.copyfile(__file__, tmp)
+        tmp.chmod(0o755)
+        tmp.replace(me)
+    if not STATE.exists() and OLD.exists():
+        try:
+            old = json.loads(OLD.read_text("utf-8")).get("roots", {})
+        except ValueError:
+            old = {}
+        try:
+            was = json.loads(OLD.read_text("utf-8"))
+        except ValueError:
+            was = {}
+        with state() as d:
+            for r, v in old.items():
+                if v.get("mode", "tree") == "tree" and os.path.isdir(r):
+                    d["roots"][r] = {"git": bool(v.get("git"))}
+            for k in ("claims", "pending", "told"):  # 誰改了哪些還沒 commit 的檔案：帶過來，這一輪結束才會幫它 commit
+                d[k] = was.get(k) or {}
+        for r, v in old.items():
+            left = [w.name for w in Path(r, WT).glob("tree-*") if w.is_dir() and (dirty(w) or (git(r, "rev-list", "--count", f"HEAD..{w.name}") or "0") != "0")]
+            if left:
+                print(f"注意：{r} 還有沒合併回來的 worktree：{'、'.join(left)}（之後不會自動合併，要自己處理）")
+    old_tool = bin_ / "jarvis-tree"  # 已經開著的 session 還記得舊的 hook：留一個轉接，讓它們照新規則
+    if old_tool.exists() or OLD.exists():
+        old_tool.write_text('#!/bin/sh\n# 已經換成 jarvis-takeover；這個只給還開著的舊 session 用\n[ "$1" = hook ] && exec "$HOME/.local/bin/jarvis-takeover" hook\nexit 0\n')
+        old_tool.chmod(0o755)
+    d = json.loads(p.read_text("utf-8")) if p.exists() else {}
+    before, hooks = json.dumps(d), d.setdefault("hooks", {})
+    for ev, matcher, wait in (("PreToolUse", "Edit|Write|NotebookEdit|Bash", 15), ("PostToolUse", "Edit|Write|NotebookEdit|Bash", 15), ("Stop", None, 60)):
+        rest = [m for m in hooks.get(ev, []) if not any(re.search(r"jarvis-(?:tree|takeover) hook", str(x.get("command"))) for x in m.get("hooks", []))]
+        hooks[ev] = [*rest, {**({"matcher": matcher} if matcher else {}), "hooks": [{"type": "command", "command": "$HOME/.local/bin/jarvis-takeover hook || true", "timeout": wait}]}]
+    if json.dumps(d) != before:
+        if p.exists():
+            shutil.copy2(p, p.with_name(f"settings.json.bak-{time.strftime('%Y%m%d-%H%M%S')}"))
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", "utf-8")
+        tmp.replace(p)
+    print("裝好了：" + str(me))
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["hook"]:
+        try:
+            hook()
+        except Exception as e:  # noqa: BLE001  檢查壞了不能連 session 都不能改檔
+            print(f"jarvis-takeover: {type(e).__name__}: {e}", file=sys.stderr)
+    elif len(a) == 2 and a[0] in ("lanes", "clear", "keep", "off"):
+        switch(a[0], a[1])
+    elif len(a) == 2 and a[0] == "tree":
+        tree(a[1])
+    elif len(a) > 1 and a[0] == "find":
+        find(a[1:])
+    elif a == ["install"]:
+        install()
+    elif a == ["json"]:
+        dump()
+    elif a == ["status"]:
+        status()
+    else:
+        print(__doc__)

@@ -46,6 +46,7 @@ restart() {
   local wd pid found=
   wd=$(systemctl --user show jarvis -p WorkingDirectory --value 2>/dev/null)
   if [ -n "$wd" ] && [ "$(readlink -f "$wd")" = "$DIR" ] && systemctl --user is-active -q jarvis; then
+    trap 'exit 0' TERM # JARVIS 自己叫的：關 JARVIS 時這支也一起被關，那就是成功（以前被當成失敗，試用新版的記號被刪掉，開不起來也不會退回）
     systemctl --user restart --no-block jarvis && say "JARVIS 重新啟動中" && return 0
   fi
   for pid in $(pgrep -u "$(id -u)" -f 'jarvis\.main'); do # run_forever.sh 會在 5 秒後把它重新開起來

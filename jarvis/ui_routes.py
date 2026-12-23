@@ -943,8 +943,11 @@ async def api_command(req: Request):
     if (when := restart.command(plain)) is not None:
         from . import server
 
-        await restart.request(when, server.notify)
+        await restart.request(when, server.notify, f"輸入列或語音說了 {plain[:80]!r}（{req.headers.get('user-agent', '')[:50]}）")
         return {"accepted": True}
+    if text == plain and not body.get("files") and body.get("card") is not False and (ans := broker.reply(plain)):  # card: False＝這句是在看到卡片之前講的
+        log.info("直接回答確認卡片：%r → %s", plain[:60], ans)
+        return {"accepted": True, "answer": ans}
 
     files = None
     if body.get("files"):  # [{name, data(base64)}]：什麼檔案都收
@@ -1227,12 +1230,12 @@ async def api_sessions_board(req: Request):
     _guard(req)
     from . import session_alerts
 
-    return {"items": session_alerts.board(), "custom": bool(session_alerts._prefs()["order"])}
+    return {"items": [x for x in session_alerts.board() if not x.get("old")], "custom": bool(session_alerts._prefs()["order"])}
 
 
 @router.post("/api/sessions/board")
 async def api_sessions_board_edit(req: Request):
-    """面板上直接操作：reorder（ids）／remove（id，對話紀錄保留）／hide（id，只從面板隱藏）。"""
+    """面板上直接操作：reorder（ids）／remove（id，對話紀錄保留）／hide（id，只從面板隱藏）／rename（id、name）。"""
     _guard(req)
     from . import session_alerts, sessions
 
@@ -1244,6 +1247,13 @@ async def api_sessions_board_edit(req: Request):
             raise HTTPException(status_code=400, detail="ids 要是清單")
         session_alerts.reorder([str(x)[:64] for x in ids])
         return {"ok": True}
+    if action == "rename" and sid:
+        from . import live
+
+        try:
+            return {"ok": True, "result": await session_alerts.rename(sid[:64], str(body.get("name") or "").strip()[:60])}
+        except (sessions.SessionError, live.LiveError) as e:
+            raise HTTPException(status_code=409, detail=str(e)[:400]) from None
     if action not in ("remove", "hide") or not sid:
         raise HTTPException(status_code=400, detail="不認得的 action")
     if action == "hide":
@@ -1360,7 +1370,7 @@ async def api_projects(req: Request):
 
 @router.post("/api/projects")
 async def api_projects_edit(req: Request):
-    """reorder（ids，拖曳排序；空的＝自動）／assign（把 session 歸到某個專案）。"""
+    """reorder（ids，拖曳排序；空的＝自動）／assign（把 session 歸到某個專案）／rename（project、name）／new（name、goal）。"""
     _guard(req)
     from . import projects
 
@@ -1374,23 +1384,57 @@ async def api_projects_edit(req: Request):
         except ValueError as e:
             raise HTTPException(status_code=409, detail=str(e)) from None
         return {"ok": True}
-    if b.get("action") == "tree":
-        from . import sessions, treemode
-
+    if b.get("action") == "new":
         try:
-            return {"result": await treemode.choose(str(b.get("project") or ""), str(b.get("group") or ""), str(b.get("root") or ""), str(b.get("mode") or ""))}
-        except (ValueError, sessions.SessionError) as e:
-            raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+            return {"ok": True, "id": projects.create(str(b.get("name") or ""), str(b.get("goal") or ""))["id"]}
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
+    if b.get("action") == "rename":
+        try:
+            return {"ok": True, **projects.rename(str(b.get("project") or "")[:40], str(b.get("name") or ""))}
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from None
     raise HTTPException(status_code=400, detail="不認得的 action")
 
 
-@router.get("/api/projects/tree")
-async def api_projects_tree(req: Request, id: str):  # noqa: A002
-    """這個專案的資料夾，各選了 project tree 還是 git worktree。"""
+@router.get("/api/takeover")
+async def api_takeover(req: Request, project: str, places: int = 0):
+    """專案視窗的「Jarvis, take over」：現在的狀態、計畫、各角色做到哪、今天的用量。places=1：順便找這個專案的資料夾在哪（打開開關時才查）。"""
     _guard(req)
-    from . import treemode
+    from . import takeover
 
-    return await treemode.look(id[:40])
+    if places:
+        await takeover.places(project[:40])
+    return await takeover.status(project[:40])
+
+
+@router.post("/api/takeover")
+async def api_takeover_edit(req: Request):
+    """draft（project、goal、host、root：擬計畫）／save（project、roles：主人改計畫）／start（project：主人同意，開工）／off（project：關掉）／
+    account（host、label、plan、week_usd：這台電腦用哪個帳號）。按下去就是主人同意，不再跳確認卡片。"""
+    _guard(req)
+    from . import live, sessions, takeover
+
+    b = await req.json()
+    pid, act = str(b.get("project") or "")[:40], b.get("action")
+    try:
+        if act == "draft":
+            return await takeover.draft(pid, str(b.get("goal") or ""), str(b.get("host") or "")[:40], str(b.get("root") or ""))
+        if act == "save":
+            return await takeover.save(pid, b.get("roles"))
+        if act == "start":
+            log.info("主人同意分工計畫，開工：%s", pid)
+            return await takeover.start(pid)
+        if act == "off":
+            return await takeover.off(pid)
+        if act == "account":
+            usd = b.get("week_usd")
+            takeover.set_account(str(b.get("host") or "")[:40], str(b.get("label") or ""), str(b.get("plan") or ""),
+                                 float(usd) if isinstance(usd, (int, float)) and 0 < usd < 100000 else None)
+            return {"ok": True, "accounts": takeover.accounts()}
+    except (ValueError, live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+    raise HTTPException(status_code=400, detail="不認得的 action")
 
 
 @router.get("/api/worktrees")
@@ -1472,6 +1516,7 @@ async def api_approve(req: Request):
     answer = broker.resolve(str(body.get("req_id", "")), str(body.get("index", "")), draft)
     if answer is None:
         raise HTTPException(status_code=410, detail="已逾時或已回答")
+    log.info("按了確認卡片：%s（填的內容 %r，%s）", answer, (draft or "")[:60], req.headers.get("user-agent", "")[:50])
     return {"answer": answer}
 
 

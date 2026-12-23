@@ -22,6 +22,8 @@
   #scp .tl pre { margin: 2px 0 4px; max-height: 130px; overflow: auto; white-space: pre-wrap; font: 11px/1.45 var(--mono, monospace); color: #7f95a3; }
   #scp .old { align-self: center; } #scp .now { color: #4fd8ff; font-size: 12px; display: flex; gap: 8px; align-items: baseline; } #scp .now::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #4fd8ff; animation: scpb 1.3s ease-in-out infinite; } @keyframes scpb { 50% { opacity: .25; } }
   #scp .ak { flex: none; margin: 0 16px; padding: 10px 12px; border: 1px solid rgba(255, 223, 77, .45); border-radius: 12px; background: rgba(255, 223, 77, .06); max-height: 40%; overflow: auto; } #scp .ak .tx { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; margin-bottom: 8px; } #scp .op { display: flex; flex-wrap: wrap; gap: 8px; } #scp .op button { white-space: normal; text-align: left; } #scp .op small { display: block; color: var(--muted, #8a97a5); }
+  #scp .ren { flex: none; display: inline-flex; padding: 4px; margin-left: -4px; border: 0; background: none; border-radius: 4px; color: rgb(var(--ac, 255, 155, 66)); cursor: pointer; opacity: .8; } #scp .ren:hover, #scp .ren:focus-visible { opacity: 1; background: rgba(var(--ac, 255, 155, 66), .14); } #scp .ren[hidden] { display: none; } #scp .ren svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  #scp .nmi { flex: 0 1 240px; min-width: 80px; font: 600 14px var(--sans, sans-serif); color: var(--text, #e8eef4); background: rgba(0, 0, 0, .35); border: 1px solid rgba(var(--ac, 255, 155, 66), .5); border-radius: 4px; padding: 2px 8px; outline: 0; }
   #scp .er { flex: none; padding: 6px 20px 0; color: #ff9a9a; font-size: 12px; overflow-wrap: anywhere; } #scp .hn { flex: none; min-height: 19px; padding: 2px 20px 8px; color: var(--muted, #8a97a5); font-size: 11px; }
   #scp .cb { flex: none; display: flex; align-items: flex-end; gap: 10px; padding: 10px 16px 2px; } #scp textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 34vh; resize: none; background: #0a1621; border: 1px solid rgba(var(--ac), .35); color: var(--text); border-radius: 12px; padding: 10px 12px; font: 14px/1.5 var(--sans, sans-serif); } #scp textarea:focus { outline: 2px solid rgba(var(--ac), .65); outline-offset: 0; }
   #scp .cb .go { height: 44px; border-radius: 12px; padding: 0 16px; display: inline-flex; align-items: center; gap: 6px; background: rgba(var(--ac), .24); color: rgb(var(--ac)); font-weight: 600; } #scp .orb { width: 48px; height: 48px; margin: -2px 0; padding: 0; border: 0; border-radius: 50%; background: none !important; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; flex: none; } #scp .orb canvas { width: 60px; height: 60px; margin: -6px; display: block; pointer-events: none; } #scp .orb:focus-visible { outline: 2px solid rgba(var(--ac), .8); }
@@ -61,7 +63,7 @@
   #scp .skr input { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 36px; height: 21px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .16); cursor: pointer; transition: background .18s; } #scp .skr input:checked { background: rgb(var(--ac)); } #scp .skr input:focus-visible { outline: 2px solid rgba(var(--ac), .7); outline-offset: 2px; }
   #scp .skr input::after { content: ""; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .45); transition: transform .18s cubic-bezier(.3, 1.3, .5, 1); } #scp .skr input:checked::after { transform: translateX(15px); }
   #scp .skr b { font-weight: 600; margin-right: 8px; } #scp .skr code { font: 11px var(--mono, monospace); color: var(--cyan, var(--ac2)); } #scp .skr small { display: block; color: var(--muted, #8a97a5); font-size: 11px; line-height: 1.45; } #scp .skn { padding: 8px 16px 12px; border-top: 1px solid rgba(255, 255, 255, .07); color: var(--muted, #8a97a5); font-size: 11px; line-height: 1.5; }
-  #scp .cb .stp { height: 44px; border-radius: 12px; padding: 0 16px; border-color: rgba(255, 110, 110, .55); color: #ffb3b3; background: rgba(255, 80, 80, .1); }
+  :root #scp .cb button.stp { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; corner-shape: round; border-color: rgba(255, 92, 92, .55); background-color: rgba(255, 80, 80, .1); color: #ff5c5c; } :root #scp .cb button.stp[hidden] { display: none; } #scp .stp:disabled { opacity: .45; } #scp .stp svg { width: 20px; height: 20px; fill: currentColor; }
   #scp .ctl { display: flex; gap: 6px; align-items: center; flex: none; } #scp .ctl select { display: none; } #scp .ctl button:disabled { opacity: .45; cursor: default; }
   [data-chat] { cursor: pointer; } #sessp .s[data-id]:hover, #msessL .s[data-id]:active { background: rgba(var(--ac), .08); } #sessp .s[data-id], #msessL .s[data-id] { cursor: pointer; }
   @media (max-width: 700px) { #scp .whd { flex-wrap: wrap; } #scp .ctl { order: 9; width: 100%; flex-wrap: wrap; } #scp .ctl .pr { margin-left: auto; } #scp .efr { width: 72px; } #scp { inset: 0; margin: 0; translate: none !important; width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); } #scp textarea { font-size: 16px; } #scp button.x { min-height: 40px; } }
@@ -69,15 +71,15 @@
   // ---------- 一個視窗（裡面的東西每個視窗各有一份：在跟哪個 session 講、讀到哪、麥克風、光球） ----------
   function make(n) {
   const wid = n ? "scp" + (n + 1) : "scp";
-  document.body.insertAdjacentHTML("beforeend", `<div id="${wid}" class="scp popw" role="dialog" aria-label="Session 對話" hidden><div class="whd"><span class="st"></span><span class="nm"></span><span class="sp"></span><span class="ctl"><select class="mdl" aria-label="模型" title="換模型（只換這個 session，下一輪開始；也可以打 /model sonnet）"><option value="">模型</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option><option value="fable">Fable</option></select><select class="eff" aria-label="effort" title="換 effort（只換這個 session，下一輪開始；也可以打 /effort high）"><option value="">effort</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select><button type="button" class="mdb" aria-haspopup="listbox" aria-expanded="false"><span class="mdn">模型</span><svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><span class="ef" title="effort：想多久再回答。往右越仔細、越慢（只換這個 session，下一輪開始；也可以打 /effort high）"><input type="range" class="efr" min="0" max="4" step="1" value="2" aria-label="effort"><span class="efv">effort</span></span><button type="button" class="sk" title="選這個 session 要開哪些 skill（也可以打 /skill）">Skill</button><button type="button" class="pr" title="請它摘要目前進度，Jarvis 會記下來（也可以打 /progress）">進度報告</button></span><button type="button" class="wt" hidden>看改動</button><button type="button" class="x" data-a="close">close</button></div>
+  document.body.insertAdjacentHTML("beforeend", `<div id="${wid}" class="scp popw" role="dialog" aria-label="Session 對話" hidden><div class="whd"><span class="st"></span><span class="nm"></span><button type="button" class="ren" aria-label="改名稱"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button><span class="sp"></span><span class="ctl"><select class="mdl" aria-label="模型" title="換模型（只換這個 session，下一輪開始；也可以打 /model sonnet）"><option value="">模型</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option><option value="fable">Fable</option></select><select class="eff" aria-label="effort" title="換 effort（只換這個 session，下一輪開始；也可以打 /effort high）"><option value="">effort</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select><button type="button" class="mdb" aria-haspopup="listbox" aria-expanded="false"><span class="mdn">模型</span><svg viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></button><span class="ef" title="effort：想多久再回答。往右越仔細、越慢（只換這個 session，下一輪開始；也可以打 /effort high）"><input type="range" class="efr" min="0" max="4" step="1" value="2" aria-label="effort"><span class="efv">effort</span></span><button type="button" class="sk" title="選這個 session 要開哪些 skill（也可以打 /skill）">Skill</button><button type="button" class="pr" title="請它摘要目前進度，Jarvis 會記下來（也可以打 /progress）">進度報告</button></span><button type="button" class="wt" hidden>看改動</button><button type="button" class="x" data-a="close">close</button></div>
     <div class="mt"></div><div class="sl" hidden></div><div class="kc" role="alertdialog" aria-label="確認 kill" hidden><div class="kb"><b>KILL SESSION</b><div class="kt"></div><div class="ko"><button type="button" class="kn">取消</button><button type="button" class="ky">確定 kill</button></div></div></div><div class="mdp" role="listbox" aria-label="模型" hidden></div><div class="skp" hidden><div class="skh"><b>SKILLS</b><span class="sks"></span><button type="button" class="ska">套用</button><button type="button" class="skx">close</button></div><div class="skl"></div><div class="skn">勾選後按「套用」：會在這個 session 執行一次那個 skill，規則會留在它的對話裡（對話被壓縮後要再開一次）。取消勾選＝請它不要再照著做。JARVIS 的 skill 要在 SKILLS 面板打開「Session 也用」才會出現在這裡。</div></div><div class="ls" tabindex="-1"></div><div class="ak" hidden></div><div class="er" role="alert" hidden></div>
-    <div class="cb"><textarea rows="1" aria-label="跟這個 session 說"></textarea><button type="button" class="stp" hidden title="中斷它正在做的事，排隊的話也不跑（也可以打 /stop）">停止</button><button type="button" class="go" aria-label="送出">${PLANE}</button><button type="button" class="orb" aria-label="按住說話" title="按住說話"><canvas width="168" height="168"></canvas></button></div><div class="hn"></div></div>`);
+    <div class="cb"><textarea rows="1" aria-label="跟這個 session 說"></textarea><button type="button" class="go" aria-label="送出">${PLANE}</button><button type="button" class="stp" hidden aria-label="停止" title="中斷它正在做的事，排隊的話也不跑（也可以打 /stop）"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg></button><button type="button" class="orb" aria-label="按住說話" title="按住說話"><canvas width="168" height="168"></canvas></button></div><div class="hn"></div></div>`);
   const D = document.getElementById(wid), $q = (s) => D.querySelector(s), L = $q(".ls"), T = $q("textarea"), GO = $q(".go"), HN = $q(".hn"), ORB = $q(".orb");
   const HINT = "Enter 送出，Esc 收回剛送出的，↑↓ 叫出之前的訊息，Shift+Enter 換行，按住光球說話";
   const CMD = /^[/／](model|effort|progress|stop|skill|kill)(?:\s+([\s\S]*))?$/i, SKP = $q(".skp"), SKL = $q(".skl"), MDL = $q(".mdl"), EFF = $q(".eff"), PR = $q(".pr"), STP = $q(".stp");
   const fam = (m) => (String(m || "").match(/opus|sonnet|haiku|fable/i) || [""])[0].toLowerCase();
   let ctlBusy = false, last = null, hpos = -1, hdraft = "", skRows = [];
-  let id = "", off = -1, want = 60, items = [], pend = [], S = {}, run = 0, timer = 0, ask = null, sending = false, auto = 0, voiced = false;
+  let id = "", off = -1, want = 60, items = [], pend = [], S = {}, run = 0, timer = 0, ask = null, sending = false, auto = 0, voiced = false, stpAt = 0;
 
   // ---------- 畫面 ----------
   function md(t) {   // 夠用的 markdown：程式碼區塊、行內程式碼、粗體、標題
@@ -112,13 +114,13 @@
   function head() {
     const [lb, col, zh] = (window.CHAT.states || {})[S.state] || [String(S.state || "").toUpperCase(), "#8a97a5", ""], st = $q(".st");
     st.textContent = lb; st.style.color = st.style.borderColor = col; st.title = zh || "";
-    $q(".nm").textContent = S.name || "";
+    $q(".nm").textContent = S.renaming || S.name || "";
     const w = window.WT && WT.of ? WT.of(S) : null; $q(".wt").hidden = !w; $q(".wt").dataset.p = w ? w.path : "";
     $q(".mt").innerHTML = [esc(S.host), S.model ? (window.modelChip ? modelChip(S.model) : esc(S.model)) : "", S.ctx ? `<span title="它現在的對話有多長">對話 ${Math.round(S.ctx / 1000)}K token</span>` : "", window.tokChip && S.tok ? tokChip(S.tok) : "", `<span>${esc(S.cwd)}</span>`].filter(Boolean).join("");
     T.placeholder = "跟 " + (S.name || "它") + " 說…" + (innerWidth > 700 ? "（/model、/effort、/progress）" : "");
     const pk = S.picked || {}, f = fam(pk.model || S.model), other = !!S.model && !fam(S.model);
     MDL.value = f; EFF.value = pk.effort || "";
-    MDL.disabled = EFF.disabled = ctlBusy || other; PR.disabled = ctlBusy; STP.hidden = S.state !== "working"; STP.disabled = ctlBusy;
+    MDL.disabled = EFF.disabled = ctlBusy || other; PR.disabled = ctlBusy; if (S.state === "working" && STP.hidden) stpAt = Date.now(); STP.hidden = S.state !== "working"; STP.disabled = ctlBusy;
     MDL.title = other ? `這個 session 用的是 ${S.model}，只有 Claude 的 session 能在這裡換` : "換模型（只換這個 session，下一輪開始；也可以打 /model sonnet）" + (pk.model ? `\n現在：${pk.model}` : "");
     const m = MDS.find((x) => x[0] === MDL.value), ei = EFN.indexOf(EFF.value);
     $q(".mdn").textContent = m ? m[1] : "模型"; MDB.disabled = MDL.disabled; MDB.title = MDL.title; if (MDL.disabled) mdOpen(false);
@@ -144,13 +146,33 @@
   EFR.addEventListener("input", () => { efDrag = true; efShow(+EFR.value); });
   EFR.addEventListener("change", () => { efDrag = false; const v = EFN[+EFR.value]; if (v === EFF.value) return; EFF.value = v; command("/effort " + v); });
   EFR.addEventListener("blur", () => { efDrag = false; });
+  // ---- 名稱旁的筆：改這個 session 的名稱（Enter 存、Esc 不改）----
+  $q(".ren").addEventListener("click", () => {
+    const NM = $q(".nm"), REN = $q(".ren"); if ($q(".nmi")) return;
+    const i = document.createElement("input"); i.className = "nmi"; i.value = S.renaming || S.name || ""; i.maxLength = 60; i.spellcheck = false; i.setAttribute("aria-label", "新的名稱");
+    NM.hidden = REN.hidden = true; NM.after(i); i.focus(); i.select();
+    let over = false; const end = () => { if (over) return; over = true; i.remove(); NM.hidden = REN.hidden = false; };
+    i.addEventListener("blur", end);
+    i.addEventListener("keydown", async (e) => {
+      e.stopPropagation();
+      if (e.key === "Escape") { e.preventDefault(); end(); return; }
+      if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault(); const v = i.value.trim(), to = id; if (!v || v === S.name) { end(); return; }
+      i.disabled = true; err("");
+      const r = await fetch("api/sessions/board", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "rename", id: to, name: v }) }).catch(() => null), j = r ? await r.json().catch(() => ({})) : {};
+      end(); if (to !== id) return;
+      if (!r || !r.ok) { err(j.detail || "沒有改成，再試一次"); return; }
+      if (j.result && j.result.status === "later") { S.renaming = v; hint("它正在忙，等它閒下來就會改成「" + v + "」"); } else { S.name = v; S.renaming = ""; }
+      head();
+    });
+  });
   const err = (t) => { const e = $q(".er"); e.textContent = t || ""; e.hidden = !t; }, hint = (t) => { HN.textContent = t || HINT; };
   const grow = () => { T.style.height = "auto"; T.style.height = Math.max(44, T.scrollHeight + 2) + "px"; };
 
   // ---------- 讀 ----------
   const plain = (s) => s.replace(/\s+/g, "").slice(0, 60);
   async function load() {
-    const my = run, was = S.state; clearTimeout(timer);
+    const my = run, was = S.state, dlg = () => S.dialog ?? S.state === "waiting", had = dlg(); clearTimeout(timer);
     try {
       const r = await fetch(`${API}?id=${encodeURIComponent(id)}&off=${off}&n=${want}`), j = await r.json().catch(() => ({}));
       if (my !== run) return;
@@ -160,7 +182,7 @@
       const got = j.items.filter((i) => i.k === "you").map((i) => plain(i.x)); pend = pend.filter((p) => !(p.ok && Date.now() - p.t > 90000) && !got.some((g) => g && (g.startsWith(plain(p.x)) || plain(p.x).startsWith(g))));
       if (S.err) { S.err = 0; err(""); }
       if (j.items.length || fresh || was !== S.state) { head(); draw(fresh && want === 60); }
-      if (S.state === "waiting") { if (!ask || was !== "waiting") loadAsk(); } else { ask = null; drawAsk(); }
+      if (dlg()) { if (!ask || !had) loadAsk(); } else { ask = null; drawAsk(); }
     } catch (e) { if (my !== run) return; S.err = 1; err(e.message === "Failed to fetch" ? "連不到 JARVIS，等一下會再試" : e.message); if (off < 0) L.innerHTML = ""; }
     next();
   }
@@ -276,7 +298,7 @@
   MDL.addEventListener("change", () => { if (MDL.value) command("/model " + MDL.value); });
   EFF.addEventListener("change", () => { if (EFF.value) command("/effort " + EFF.value); });
   PR.addEventListener("click", () => command("/progress"));
-  STP.addEventListener("click", () => command("/stop"));
+  STP.addEventListener("click", () => { if (Date.now() - stpAt > 700) command("/stop"); });   // 停止鈕一出現就在送出鈕剛才的位置：連點兩下送出，第二下不算
   T.addEventListener("input", () => { slMenu(); if (!SL.hidden) hint(SLH); else if (HN.textContent === SLH) hint(); });
 
   // ---------- 打「/」：跟主輸入框一樣跳選單（↑↓ 選、Tab 補完；只打一半按 Enter 也是補完） ----------

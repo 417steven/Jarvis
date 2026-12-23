@@ -127,7 +127,7 @@ def _parse(host: str, out: str) -> list[dict]:
 def _with_session(w: dict, board: list[dict]) -> dict:
     s = [b for b in board if _under(b["cwd"], w["path"]) and b["state"] != "gone"]
     s.sort(key=lambda b: _dead(b))
-    return {**w, "files": w["files"] + w["new"], "session": {k: s[0][k] for k in ("id", "host", "name", "state", "kind")} | {"dead": _dead(s[0])} if s else None}
+    return {**w, "files": w["files"] + w["new"], "session": {k: s[0][k] for k in ("id", "host", "name", "state", "kind")} | {"dead": _dead(s[0]), "mid": bool(s[0].get("mid")), "asleep": bool(s[0].get("asleep"))} if s else None}
 
 
 async def scan(fresh: bool = False) -> list[dict]:
@@ -217,7 +217,7 @@ g() { git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv "$@"
 
 def _busy(w: dict) -> dict | None:
     s = w["session"]
-    return s if s and s["state"] in ("working", "waiting") else None
+    return s if s and (s["state"] in ("working", "waiting") or s.get("mid")) else None  # mid：停在問題視窗、背景指令還在跑，也是做到一半
 
 
 async def merge(w: dict, message: str = "") -> dict:
@@ -276,7 +276,7 @@ echo "I ${#ig[@]} ${sz:-?} ${ig[*]:0:5}"
 async def remove(w: dict, force: bool = False) -> dict:
     """刪掉 worktree 和它的分支。會失去東西時要 force（主人看過 losses 再確認）。"""
     s = w["session"]
-    if s and not _dead(s):
+    if s and not _dead(s) and not s.get("asleep"):  # 睡著的沒有程式在跑
         raise SessionError(f"「{s['name']}」還開著，先在 SESSIONS 面板把它停掉再刪")
     lost = await losses(w)
     if lost and not force:

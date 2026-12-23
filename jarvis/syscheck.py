@@ -91,7 +91,7 @@ def _local() -> list[dict]:
     try:
         from . import session_alerts
 
-        b = [x for x in session_alerts.board() if x["state"] not in ("shelved", "failed")]  # 早就停著的背景 session 不算異常
+        b = [x for x in session_alerts.board() if x["state"] not in ("shelved", "failed", "offline")]  # 早就停著的背景 session 不算異常
         bad = [x["name"] for x in b if x["state"] in ("stuck", "gone")]
         wait = [x["name"] for x in b if x["state"] in ("waiting", "asking", "blocked")]
         st = "fail" if bad else "warn" if wait else "ok"

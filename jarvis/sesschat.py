@@ -140,13 +140,18 @@ async def view(sid: str, off: int = -1, want: int = 60) -> dict:
         raise got if isinstance(got, live.LiveError) else live.LiveError(str(got)[:300])
     a = next((a for a in alive if a["id"] == sid), None) if isinstance(alive, list) else None
     st = {"busy": "working", "shell": "working", "waiting": "waiting"}.get(str((a or {}).get("status") or ""), "")
+    if st == "working" and x.get("quiet"):
+        st = ""
+    dialog = st == "waiting"
+    if x["state"] == "asking" and (dialog and x.get("dialog") or a and a["status"] == "shell"):
+        st = "asking"  # 停在問題視窗，或問完了但背景指令還在跑
     if not st:  # 閒著：面板 30 秒才更新一次，剛做完的不要還寫 WORKING
-        st = "finished" if a and x["state"] in ("working", "waiting", "stuck") else x["state"]
+        st = "finished" if a and (x["state"] in ("working", "waiting", "stuck") or x.get("dialog")) else x["state"]
     if _was.get(sid) == "working" and st != "working":
         session_alerts.poke()
     _was[sid] = st
     last = next((i["x"] for i in reversed(got["items"]) if i["k"] == "a"), "")
-    return {**got, "id": sid, "name": str((a or {}).get("name") or x["name"]), "host": x["host"], "state": st, "cwd": x["cwd"], "kind": x["kind"], "since": x["since"],
+    return {**got, "id": sid, "name": str((a or {}).get("name") or x["name"]), "host": x["host"], "state": st, "dialog": dialog, "cwd": x["cwd"], "kind": x["kind"], "since": x["since"],
             "tok": x.get("tok") or [0, 0, 0], "live": bool(a), "picked": _set.get(sid) or {}, "choices": session_alerts._choices(last) if st != "working" and last else []}
 
 

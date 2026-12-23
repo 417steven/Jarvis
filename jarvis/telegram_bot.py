@@ -105,7 +105,10 @@ async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
     from . import restart
 
     if (when := restart.command(update.message.text)) is not None:  # 「現在重啟」「10 分鐘後重啟」
-        await restart.request(when, update.message.reply_text)
+        await restart.request(when, update.message.reply_text, f"Telegram 說了 {update.message.text[:80]!r}")
+        return
+    if ans := broker.reply(update.message.text):  # 沒按按鈕，直接打字回答
+        await update.message.reply_text(f"已回答：{ans}")
         return
     await _run_brain(update, ctx, update.message.text)
 
@@ -171,6 +174,9 @@ async def on_voice(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         send_voice(ctx.application, "沒有聽清楚，可以再說一次嗎？", force=True)
         return
     await update.message.reply_text(f"🎙️ {text}")  # 主人自己說的話（辨識結果），不另外念回去
+    if ans := broker.reply(text):
+        await update.message.reply_text(f"已回答：{ans}")
+        return
     await _run_brain(update, ctx, text, voice=True)
 
 

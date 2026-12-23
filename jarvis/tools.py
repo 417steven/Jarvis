@@ -827,6 +827,48 @@ async def gpu_status(args: dict) -> dict:
     return _ok(await gpu.compute())
 
 
+# ---------------- 認識自己 ----------------
+
+
+@tool("self_check", "檢查你自己（JARVIS 這個程式）。what=status（預設）：各部分正不正常、最近 24 小時的錯誤（在哪個檔案哪一行、幾次）、現在跑的版本、最近的更新、還在等重啟的更新；約十秒。"
+      "what=architecture：你由哪些部分組成、什麼症狀先查哪裡；part 填關鍵字（例：語音、session、spotify）只看相關的，不填＝總覽。只讀，不用確認。",
+      {"type": "object", "properties": {"what": {"type": "string", "enum": ["status", "architecture"]}, "part": {"type": "string"}}})
+async def self_check(args: dict) -> dict:
+    from . import diag
+
+    if args.get("what") == "architecture":
+        return _ok(await asyncio.to_thread(diag.architecture, str(args.get("part") or "")))
+    return _untrusted(await diag.status(), "jarvis:self_check")
+
+
+@tool("report_bug", "把你自己的問題（程式出錯、工具壞了、缺功能）交給負責開發你的 session。會先請主人確認；最近的對話、錯誤原文和行號會自動附上，不用自己貼。"
+      "先用 self_check 查過再報。同一件事只報一次。",
+      {"type": "object", "properties": {
+          "problem": {"type": "string", "description": "哪裡壞、什麼時候、有什麼影響"},
+          "wanted": {"type": "string", "description": "主人原本要什麼"},
+          "found": {"type": "string", "description": "你試了什麼、查到什麼（檔案、行號）；不確定的要寫是推測"},
+      }, "required": ["problem", "wanted"]})
+async def report_bug(args: dict) -> dict:
+    from . import devreport, sipcall
+
+    text = "\n".join(f"{k}：{v}" for k, v in (("問題", args["problem"]), ("主人原本要的", args["wanted"]), ("JARVIS 查到的", args.get("found"))) if v)[:2500]
+    try:
+        await devreport._target()  # 先確定找得到人，才去問主人
+    except Exception as e:  # noqa: BLE001
+        return _err(f"還沒送、也還沒問主人：{e}")
+    final = await broker.confirm_text("🛠 要把這個問題交給開發 session 嗎？", text, "（會附上最近的對話和錯誤紀錄）",
+                                      spoken=_say("Shall I pass this problem to the development session, sir?", "要把這個問題交給開發 session 嗎？"))
+    if final is None:
+        return _err("主人沒有核准。")
+    if sipcall.in_call():  # 不讓主人拿著電話等
+        devreport.start(final, by_jarvis=True)
+        return _ok("正在背景送出，結果會自動通知。不要重送。")
+    try:
+        return _ok(f"已經交給「{await devreport.send(final, by_jarvis=True)}」，它處理完會自動回報。不要重送。")
+    except Exception as e:  # noqa: BLE001
+        return _err(f"沒送成功：{e}")
+
+
 # ---------------- 健康資料（手錶） ----------------
 
 
@@ -2211,6 +2253,8 @@ async def name_session(args: dict) -> dict:
 
 
 ALL_TOOLS = [
+    self_check,
+    report_bug,
     name_session,
     skill_save,
     skill_read,

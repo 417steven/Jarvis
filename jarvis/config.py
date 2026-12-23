@@ -24,7 +24,7 @@ def _get(name: str, default: str | None = None, required: bool = False) -> str:
 
 @dataclass(frozen=True)
 class Settings:
-    claude_model: str = _get("CLAUDE_MODEL", "claude-sonnet-5-5")
+    claude_model: str = _get("CLAUDE_MODEL", "claude-sonnet-5-6")
     # 另一個大腦：LiteLLM 閘道。網址和金鑰都有填才會出現在模型選單
     litellm_url: str = _get("LITELLM_BASE_URL", "").rstrip("/")
     litellm_key: str = _get("LITELLM_API_KEY", "")

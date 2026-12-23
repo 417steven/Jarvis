@@ -39,6 +39,10 @@ class LiveError(RuntimeError):
     pass
 
 
+class LiveBusy(LiveError):
+    """它正在忙：晚一點再試就可以。"""
+
+
 # ---------- 各主機：session 清單、讀對話紀錄 ----------
 
 _LIST_SH = r"""
@@ -751,14 +755,22 @@ def _turns(entries: list[tuple[int, dict]]) -> list[dict]:
     return turns
 
 
+_QUOTED = re.compile(r"```.*?```|`[^`\n]*`|https?://[^\s？]+|「[^」\n]*」|“[^”\n]*”|\"[^\"\n]*\"", re.S)
+
+
+def asks_text(text: str) -> bool:
+    """這段話的結尾是不是在問主人。問完常常還接著列來源或改了哪些檔案，所以看最後 700 字；
+    程式碼、網址、引號裡的問號不算。（2026-12-23 拿 223 輪真的對話對過：只看 160 字漏了 3 個問題，700 字沒有誤判。）"""
+    return bool(re.search(r"[?？]", _QUOTED.sub("·", text)[-700:]))
+
+
 def _asks(turn: dict) -> str:
-    """這一輪是不是在等主人回答：有還沒回答的提問，或最後一段話以問句收尾。"""
+    """這一輪是不是在等主人回答：有還沒回答的提問，或最後一段話是在問他。"""
     pending = "；".join(q for q in turn["asks"].values() if q)
     if pending:
         return pending
     last = turn["texts"][-1] if turn["texts"] and turn["ended"] else ""
-    tail = last.strip()[-160:]
-    return last if re.search(r"[?？]", tail) else ""
+    return last if asks_text(last) else ""
 
 
 REPORT_PROMPT = (
@@ -984,7 +996,7 @@ async def rename(host: str, target: str, new: str) -> dict:
     if any(str(x.get("name") or "").lower() == new.lower() for x in await list_sessions(host)):
         raise LiveError(f"{host} 上已經有叫「{new}」的 session")
     if str(a.get("status") or "") != "idle":
-        raise LiveError(f"「{a.get('name')}」正在忙，等它做完再改名")
+        raise LiveBusy(f"「{a.get('name')}」正在忙，等它做完再改名")
     scr = _Screen(host, a)
     if scr.hidden and a.get("kind") != "bg":
         raise LiveError(f"「{a.get('name')}」開在主人自己的視窗，打不進去：請在那裡打 /rename {new}")

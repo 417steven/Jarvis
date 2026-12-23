@@ -42,7 +42,7 @@
 :root .callcard button:active, :root #asrList button:active:not(:disabled), :root #layHint button:active, :root .swt:active, :root #spWt:active {
   translate: 0 .5px; background-image: none; box-shadow: var(--p-pressed); transition-duration: .07s;
 }
-:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp, #filebox, .jp, #cmd, .appr, .callcard, #asrList, #layHint, #dock, #toolbar) button:focus-visible, :root #wrenchBtn:focus-visible {
+:root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, #setp, #filebox, .jp, #cmd, .appr, .callcard, #asrList, #layHint, #dock, #toolbar) button:focus-visible {
   outline: 2px solid rgba(var(--ac), .85); outline-offset: 2px;
 }
 :root :is(:is(#scp,.scp), #sklp, #nsp, #wtp, :is(#prjp,.prjp), #wpk, #mcpp, .jp .hd, #cmd, .appr, #asrList) button:disabled { background-image: none; box-shadow: none; translate: none; }
@@ -76,10 +76,10 @@
 }
 :root #cmd > button[type=submit] .ico { width: 20px; height: 20px; vertical-align: middle; }
 
-/* 右下角的圓鈕（齒輪、全螢幕、板手）和設定清單裡的開關格 */
-:root :is(#dock button, #wrenchBtn) { background-image: var(--p-face); box-shadow: var(--p-raised); transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), background-color .16s var(--p-ease), border-color .16s var(--p-ease); }
-:root :is(#dock button, #wrenchBtn):hover { translate: 0 -.5px; box-shadow: var(--p-raised-hover); }
-:root :is(#dock button, #wrenchBtn):active { translate: 0 .5px; background-image: none; box-shadow: var(--p-pressed); transition-duration: .07s; }
+/* 右下角的圓鈕（齒輪、重新整理、全螢幕）和設定清單裡的開關格 */
+:root #dock button { background-image: var(--p-face); box-shadow: var(--p-raised); transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), background-color .16s var(--p-ease), border-color .16s var(--p-ease); }
+:root #dock button:hover { translate: 0 -.5px; box-shadow: var(--p-raised-hover); }
+:root #dock button:active { translate: 0 .5px; background-image: none; box-shadow: var(--p-pressed); transition-duration: .07s; }
 :root #toolbar button { border-radius: var(--p-rb) !important; corner-shape: var(--p-shape); background-image: var(--p-face) !important; box-shadow: var(--p-raised);
   transition: translate .16s var(--p-ease), box-shadow .16s var(--p-ease), border-color .16s var(--p-ease), color .16s var(--p-ease); }
 :root #toolbar button:hover { translate: 0 -.5px; box-shadow: var(--p-raised-hover); }
@@ -167,4 +167,4 @@
 :root input[type=range].gl:active::-webkit-slider-thumb { scale: 1.15; }
 :root input[type=range].gl:focus-visible { outline: 2px solid rgba(var(--ac), .7); outline-offset: 3px; border-radius: 8px; }
 
-@media (prefers-reduced-motion: reduce) { :root :is(button, #wrenchBtn, .swt) { transition: none !important; translate: none !important; } }
+@media (prefers-reduced-motion: reduce) { :root :is(button, .swt) { transition: none !important; translate: none !important; } :root #gearBtn svg { transition: none !important; } }
