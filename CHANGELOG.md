@@ -2,7 +2,7 @@
 
 ## 1.4.0 的後續更新（2026-12-24，版本號不變，沒有新的 Release）
 
-用 `git clone` 裝的，執行 `./scripts/update.sh` 就會拿到。v1.4.0 Release 裡的壓縮檔沒有這些。
+用 `git clone` 裝的，執行 `./scripts/update.sh` 就會拿到。不是用 git 裝的，重新下載 v1.4.0 Release 的 `JARVIS-update-v1.4.0.tar.gz`：2026-12-24 已經換成包含這些更新的檔案。
 
 **Mercury 模式：叫 session 更快**
 - 以前 Mercury 只換畫面，主機那邊跟 Jarvis 完全一樣；現在會多用一點記憶體換速度
