@@ -45,10 +45,12 @@ async def call(req: dict) -> dict:
     try:
         cfg = json.loads(PATH.read_text("utf-8"))
     except Exception:  # noqa: BLE001
-        return {"error": "家用電腦的操控小程式沒開（主人要在那台電腦按「允許 JARVIS 操控這台電腦」）"}
+        return {"error": "家用電腦還沒開放操控（主人要在那台的 JARVIS 按齒輪 → 操控這台電腦）"}
     try:
-        async with httpx.AsyncClient(timeout=70) as c:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(70, connect=5)) as c:
             r = await c.post(cfg["url"], json=req, headers={"authorization": "Bearer " + cfg["token"]})
         return r.json()
+    except (httpx.ConnectTimeout, httpx.ConnectError):
+        return {"error": "連不到家用電腦：電腦沒開，或還沒開放操控（在那台的 JARVIS 按齒輪 → 操控這台電腦）。先跟主人說，不要重試"}
     except Exception as e:  # noqa: BLE001
         return {"error": f"連不到家用電腦的小程式：{type(e).__name__}"}

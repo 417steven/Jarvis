@@ -134,7 +134,10 @@ def default_model() -> str:
     return settings.claude_model
 
 
-def pick(prompt: str, role: str, last_model: str = "", last_time: float = 0.0) -> tuple[str, str]:
+ASK_STICKY_SEC = 900  # 大模型最後是在問主人問題：他的回答（多半很短）也留在大模型，最多等這麼久
+
+
+def pick(prompt: str, role: str, last_model: str = "", last_time: float = 0.0, asked: bool = False) -> tuple[str, str]:
     """回傳 (模型, 原因)。"""
     if role == "voice" and "（主人正在用語音通話跟你講話" in prompt:  # 網路電話：一律 Haiku，回得快（主人 2026-12-19 指定）
         return MODELS["haiku"], "電話中"
@@ -150,8 +153,9 @@ def pick(prompt: str, role: str, last_model: str = "", last_time: float = 0.0) -
     hit = _HEAVY.search(text)
     if hit:
         return big, f"關鍵字「{hit.group(0)}」"
-    if last_model and last_model != MODELS["haiku"] and time.time() - last_time < STICKY_SEC:
-        return big, "接續剛才的事"
+    ago = time.time() - last_time
+    if last_model and last_model != MODELS["haiku"] and ago < (ASK_STICKY_SEC if asked else STICKY_SEC):
+        return big, "接續剛才的事" if ago < STICKY_SEC else "回答剛才問的問題"
     return MODELS["haiku"], "簡短問答"
 
 

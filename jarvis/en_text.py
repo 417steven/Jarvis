@@ -27,6 +27,11 @@ CUSTOM = {
     "spotify": "s p ˈ ɒ t ɪ f I",
     "taipei": "t ˌ I p ˈ A",
     "hsinchu": "ʃ ˈ ɪ n ʧ u ː",
+    # 常講的科技字：以前照外來語規則猜，念得很怪（wifi → weefee、multi → mooltee）
+    "wifi": "w ˈ I f I", "multi": "m ˈ ʌ l t i", "json": "ʤ ˈ A s ə n", "readme": "ɹ ˈ i ː d m i ː", "todo": "t ə d ˈ u ː",
+    "sudo": "s ˈ u ː d u ː", "symlink": "s ˈ ɪ m l ɪ ŋ k", "eval": "ɪ v ˈ a l", "venv": "v ˈ ɛ n v", "lofi": "l ˈ Q f I",
+    "uber": "ˈ u ː b ə", "tokenizer": "t ˈ Q k ə n I z ə", "tokenization": "t ˌ Q k ə n I z ˈ A ʃ ə n", "cgroup": "s ˈ i ː ɡ ɹ u ː p",
+    "qwen": "k w ˈ ɛ n", "rebekah": "ɹ ɪ b ˈ ɛ k ə", "ismir": "ˈ ɪ z m ɪ ə", "unslop": "ʌ n s l ˈ ɒ p", "gaussian": "ɡ ˈ W s i ə n",
     # 常見台灣姓氏（字典裡沒有的）
     "lin": "l ˈ ɪ n", "chen": "ʧ ˈ ɛ n", "wang": "w ˈ ɑ ŋ", "huang": "h w ˈ ɑ ŋ", "zhang": "ʤ ˈ ɑ ŋ",
     "chang": "ʧ ˈ ɑ ŋ", "liu": "l i ˈ u ː", "hsu": "ʃ ˈ u ː", "tsai": "t s ˈ I", "kuo": "k w ˈ Q",
@@ -151,6 +156,11 @@ _SYMBOLS = [
 ]
 
 
+def british(w: str) -> str:
+    """美式的 -ize／-yze 拼法換成英式（字典是英式的）。"""
+    return re.sub(r"yz(e[ds]?|ing)$", r"ys\1", re.sub(r"iz(e[ds]?|ing|ations?|ers?)$", r"is\1", w))
+
+
 def normalize(text: str, words: set[str], guessed: dict[str, str] | None = None) -> str:
     """回傳 Lewis 念得出來的文字；words 是字典裡有的字（小寫）。
     guessed：給一個 dict 的話，字典沒有但猜得出發音的字會留著不拆，並把「字 → 音標」記在裡面（由呼叫的人加進字典）。"""
@@ -172,6 +182,9 @@ def normalize(text: str, words: set[str], guessed: dict[str, str] | None = None)
         parts = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])", w)
         if len(parts) > 1:  # camelCase、GPUServer
             return " ".join(fix(re.match(r".+", p)) for p in parts)
+        alt = british(lw)
+        if alt != lw and alt in words:  # 美式拼法（analyzed、organization）：英式字典收的是 -ise，念法一樣
+            return alt
         if len(w) > 1 and w.isupper() or len(w) <= 3:
             return " ".join(w.upper())  # 縮寫逐字母念
         # 拆成兩個認得的字（notebooklm → notebook lm）
@@ -318,8 +331,53 @@ def _plural(word: str, ph: str) -> tuple[str, str] | None:
     return sp, ph + " " + suf
 
 
+_ED_VOICELESS = {"p", "k", "f", "θ", "ʃ", "s", "ʧ"}
+
+
+def _past(known: dict[str, str]):
+    """規則動詞的過去式（asked、created、logged、copied）：英式字典只收了一小部分，沒收的以前第一次逐字母念、之後照外來語規則猜。
+    字典有 -ing 形的才當動詞，照它的拼法推：asking → asked、creating → created、logging → logged、copying → copied。"""
+    for w in known:
+        if len(w) < 5 or not w.endswith("ing") or not w.isalpha():
+            continue
+        s = w[:-3]
+        if s in known:
+            base = s
+            sp = s[:-1] + "ied" if s.endswith("y") and s[-2:-1] not in ("a", "e", "i", "o", "u") else s + ("d" if s.endswith("e") else "ed")
+        elif s + "e" in known:
+            base, sp = s + "e", s + "ed"
+        elif len(s) > 2 and s[-1] == s[-2] and s[:-1] in known:
+            base, sp = s[:-1], s + "ed"
+        else:
+            continue
+        ph = known[base]
+        last = ph.split()[-1]
+        yield sp, ph + " " + ("t" if last in _ED_VOICELESS else "ɪ d" if last in ("t", "d") else "d")
+    for w, ph in known.items():  # 子音 + y 結尾的字典連 -ing 形都沒收（copying、querying）：兩種都補
+        if len(w) >= 4 and w.isalpha() and w.endswith("y") and w[-2] not in "aeiou":
+            yield w[:-1] + "ied", ph + " d"
+            yield w + "ing", ph + " ɪ ŋ"
+        elif len(w) >= 6 and w.isalpha() and w.endswith(("ise", "ize", "yse", "yze")):  # 一定是動詞，但字典常常只收原形（prioritise）
+            yield w + "d", ph + " d"
+            yield w[:-1] + "ing", ph + " ɪ ŋ"
+
+
+def prune_guessed(guessed: Path, *better: Path) -> int:
+    """猜出來的發音檔裡，字典或補充字典現在有的字拿掉（猜的比較差）。回傳拿掉幾個。"""
+    if not guessed.exists():
+        return 0
+    have = load_words(*better)
+    lines = guessed.read_text(encoding="utf-8").splitlines(keepends=True)
+    keep = [x for x in lines if (w := x.split(" ", 1)[0].lower()) not in have and british(w) not in have]
+    if len(keep) != len(lines):
+        tmp = guessed.with_suffix(".tmp")
+        tmp.write_text("".join(keep), encoding="utf-8")
+        tmp.replace(guessed)
+    return len(lines) - len(keep)
+
+
 def build_extra_lexicon(base: Path, out: Path) -> Path:
-    """產生補充字典（複數形 + 專有名詞）；字典沒變就沿用舊檔。"""
+    """產生補充字典（複數形 + 規則動詞的過去式 + 專有名詞）；字典沒變就沿用舊檔。"""
     if out.exists() and out.stat().st_mtime >= max(base.stat().st_mtime, Path(__file__).stat().st_mtime):
         return out
     known: dict[str, str] = {}
@@ -338,6 +396,9 @@ def build_extra_lexicon(base: Path, out: Path) -> Path:
         p = _plural(w, ph)
         if p and p[0] not in known and p[0] not in extra:
             extra[p[0]] = p[1]
+    for sp, ph in _past(known):
+        if sp not in known:
+            extra[sp] = ph  # 蓋掉同拼法的複數形（noted 之類不會撞，撞到時過去式比較常用）
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".tmp")
     with open(tmp, "w", encoding="utf-8") as fh:

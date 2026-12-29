@@ -71,7 +71,7 @@ def find(d: dict, name: str) -> dict | None:
 
 
 # ---------- 收集：session 做完一輪 ----------
-_WRAP = re.compile(r"\[Jarvis（.*?ref:\w+\]|（直接在這個對話裡回答就好.*|（經 Jarvis 轉達.*|<[^>]{1,200}>|This came from another Claude session.*", re.S)
+_WRAP = re.compile(r"\[(?:Jarvis（|主人本人在 JARVIS).*?ref:\w+\]|（主人本人在 JARVIS 介面.*|（直接在這個對話裡回答就好.*|（經 Jarvis 轉達.*|<[^>]{1,200}>|This came from another Claude session.*", re.S)
 
 
 def note(host: str, a: dict, turn: dict | None) -> None:
@@ -186,13 +186,14 @@ def _deep(p: str) -> str:
     return p if n >= (5 if p.startswith(("/home/nas", "/mnt", "/nas")) else 3) and not re.search(r"/(Desktop|Documents|Downloads|Workspace)$", p) else ""
 
 
-def panel(board: list[dict], trees: list[dict]) -> dict:
-    """每個專案有哪些 session（開著的和以前的）、哪些 worktree。歸不到專案的放在 other。"""
+def panel(board: list[dict], trees: list[dict], archived: list[dict] | tuple = ()) -> dict:
+    """每個專案有哪些 session（開著的和以前的）、哪些 worktree。歸不到專案的放在 other。
+    archived：主人封存的 session（session_alerts.board(archived=True)），放在各專案的 archived，不跟其他的混在一起。"""
     d = _load()
     pos = {v: n for n, v in enumerate(d["order"])}
     items = sorted(d["items"], key=lambda x: (pos.get(x["id"], -1), x.get("state") == "done", -x.get("updated", 0)))
     by_id = {it["id"]: {"id": it["id"], "name": it["name"], "state": it.get("state") or "active", "updated": it.get("updated", 0) * 1000,
-                        "summary": it.get("summary", ""), "note": it.get("note", ""), "sessions": [], "worktrees": []} for it in items}
+                        "summary": it.get("summary", ""), "note": it.get("note", ""), "sessions": [], "archived": [], "worktrees": []} for it in items}
     where: dict[str, set] = {it["id"]: {x for x in map(_deep, _PATH.findall(it.get("summary", ""))) if x} for it in items}
     for sid, rows in d["news"].items():
         if (pid := d["map"].get(sid)) in where and rows and (x := _deep(rows[-1].get("cwd") or "")):
@@ -209,27 +210,29 @@ def panel(board: list[dict], trees: list[dict]) -> dict:
         hit = [(len(w), pid) for pid, ws in words.items() for w in ws if w in name.lower()]
         return max(hit)[1] if hit else ""
 
-    from .session_alerts import down
+    from .session_alerts import down, hidden_ids
 
-    other: dict = {"sessions": [], "worktrees": []}
+    other: dict = {"sessions": [], "archived": [], "worktrees": []}
     seen: dict[str, str] = {}
-    for b in board:
-        pid = d["map"].get(b["id"]) or next((it["id"] for it in items if b["id"] in it.get("sessions", {})), "") or by_path(b["cwd"]) or by_name(b["name"])
-        seen[b["id"]] = pid
-        by_id.get(pid, other)["sessions"].append({k: b.get(k) for k in ("id", "host", "name", "kind", "state", "model", "since", "detail")})
+    hid = hidden_ids()
+    for rows, to in ((board, "sessions"), (archived, "archived")):
+        for b in rows:
+            pid = d["map"].get(b["id"]) or next((it["id"] for it in items if b["id"] in it.get("sessions", {})), "") or by_path(b["cwd"]) or by_name(b["name"])
+            seen[b["id"]] = pid
+            by_id.get(pid, other)[to].append({k: b.get(k) for k in ("id", "host", "name", "kind", "state", "model", "since", "detail", "archived")})
     for it in items:
         for sid, s in it.get("sessions", {}).items():
             if sid not in seen:
-                by_id[it["id"]]["sessions"].append({"id": sid, "host": s.get("host"), "name": s.get("name"), "kind": "", "state": "offline" if down(s.get("host") or "", stopped=True) else "closed", "model": "", "since": None, "detail": ""})
+                by_id[it["id"]]["archived" if sid in hid else "sessions"].append({"id": sid, "host": s.get("host"), "name": s.get("name"), "kind": "", "state": "offline" if down(s.get("host") or "", stopped=True) else "closed", "model": "", "since": None, "detail": ""})
     for w in trees:
         pid = seen.get((w["session"] or {}).get("id") or "") or by_path(w["repo"])
         by_id.get(pid, other)["worktrees"].append({k: w[k] for k in ("path", "host", "name", "branch", "base", "files", "add", "del", "ahead", "dirty", "session")})
     # 燒了多少 token：開著的、以前的、已經刪掉的 session 都算進專案
     for x in (*by_id.values(), other):
         x["burn"] = {p: [0, 0.0] for p in ("day", "week", "month")}
-        for s in x["sessions"]:
+        for s in (*x["sessions"], *x["archived"]):
             s["tok"] = [b[p][0] for p in ("day", "week", "month")] if (b := tokenuse.BURN.get(s["id"])) else None
-    shown = {s["id"] for x in (*by_id.values(), other) for s in x["sessions"]}
+    shown = {s["id"] for x in (*by_id.values(), other) for s in (*x["sessions"], *x["archived"])}
     total = {p: sum(b[p][1] for b in tokenuse.BURN.values()) for p in ("day", "week", "month")}
     for sid, b in tokenuse.BURN.items():
         if sid == "JARVIS":
@@ -240,7 +243,7 @@ def panel(board: list[dict], trees: list[dict]) -> dict:
             x["burn"][p][0] += b[p][0]
             x["burn"][p][1] += b[p][1]
         if sid not in shown and not pid and b["week"][0] > 5e5:  # 看不出是哪個專案、又燒得多的：列出來讓主人自己歸
-            other["sessions"].append({"id": sid, "host": b["src"], "name": b["name"], "kind": "", "state": "closed", "model": "", "since": None, "detail": "",
+            other["archived" if sid in hid else "sessions"].append({"id": sid, "host": b["src"], "name": b["name"], "kind": "", "state": "closed", "model": "", "since": None, "detail": "",
                                       "tok": [b[p][0] for p in ("day", "week", "month")]})
         elif sid not in shown:
             old = x.setdefault("old", {"n": 0, "tok": [0, 0, 0]})
@@ -256,7 +259,7 @@ def session_hosts(pid: str) -> dict[str, str]:
     from . import session_alerts, worktrees
 
     x = next((i for i in panel(session_alerts.board(), worktrees.latest())["items"] if i["id"] == pid), None)
-    return {s["id"]: s["host"] or "" for s in x["sessions"]} if x else {}
+    return {s["id"]: s["host"] or "" for s in (*x["sessions"], *x["archived"])} if x else {}
 
 
 def burn() -> dict:

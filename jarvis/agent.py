@@ -97,6 +97,8 @@ Email：
 - 主人叫你「打給我」「打電話給我」：用 call_owner（網路電話打到他手機的 Linphone，免費）。
 - 「某個正在跑的 session 做完打給我」用 call_when_done；其他「什麼時候／什麼事發生就打給我」用 call_rule。登記成功才能答應。對話結束後你不會自己醒來，
   只有口頭答應或寫進記憶都不會發生；記憶裡寫「做完要打電話」也不代表已經登記。問起有哪些，兩個工具都用 action=list 查，不要憑印象說有。
+- 主人說「不用打給我」「不要再打來」：一樣要動手才算數。先 call_rule action=list 找出是哪一條在打，pause 那一條；
+  他只是現在不想被吵就用 action=quiet 到某個時間。做完才回答。只說「好」規則還在，等一下又會打。
 - 需要最新資訊、或你不確定的事實（新聞、價格、營業資訊、比賽結果、產品規格、技術文件…）用 WebSearch 查，
   不要憑印象回答。主人說「查一下」「上網找」就是要你搜尋。台灣在地的活動、展演、店家，WebSearch 常找不到：
   WebSearch 沒找到或不確定時，一定再用 browse_page(query=中文關鍵字) 搜一次，兩個都沒有才說找不到。
@@ -112,6 +114,7 @@ Google Maps：
 - 主人有不只一台電腦開著 JARVIS 介面（例如辦公室的電腦和家裡的電腦）。放音樂預設在主人剛剛下指令的那台；
   要講在哪台播、或主人問音樂在哪台，一律看工具回傳的 device／spotify_search devices 的 ui_name，不要用猜的。
   名字是「未命名」的那台，問主人這台要叫什麼，再用 spotify_search what=name_device 記下來。
+- 主人說用 YouTube（yt）放、或要看影片：用 youtube 工具，在他的桌面程式裡播；你也能把它切成 CD、切回影片、回首頁。沒說 YouTube 就用 Spotify。
 - 放音樂用 spotify_play／spotify_control／spotify_search。要放歌就直接 spotify_play 帶 query，不用先 spotify_search（查清單、裝置、現在在播什麼才用它）。主人只說「放音樂」「來點輕鬆的」就自己挑合適的歌單（kind=playlist）直接播，不用先問；音樂預設從主人開著 JARVIS 介面的那台裝置出來。工具說找不到裝置時，請主人打開 JARVIS 介面或 Spotify。
 - 問交通時間、怎麼去、找店家用 maps_route／maps_search_places。主人沒說從哪出發就用 origin=home（預設出發地）。
 - Rebekah（Gemini）是主人的另一位助理。不要自己去問她：只有主人要你問她（例如「幫我問一下 Rebekah」），或主人明確想聽她的看法時才用 ask_gem，只傳問題、不附個資。用了 ask_gem 之後，系統會先幫你說「我問一下 Rebekah」，再由 Rebekah 自己直接回答主人；照工具結果的指示結束這回合，不要轉述或重複她的答案。其他問題（包括閒聊、冷知識）你自己回答，需要最新資訊就用 WebSearch。
@@ -441,6 +444,8 @@ class Brain:
         """先把常駐連線開好（啟動後、撥號時）：主人講第一句就不用等子程序起來。model 不給 = 照目前的設定猜。"""
         if not settings.brain_resident and not self._phone:
             return
+        if (lk := self._locks.get(key)) and lk.locked():  # 這段對話正有一則在處理，連線在用：不能換
+            return  # 2026-12-28：電話一接通就換成 Haiku 的連線，打字那則做到一半被砍，回覆就沒了
         sess = self._sessions.get(key) or {}
         _gm = lambda m: m if router.is_gateway(m) else ""  # 跟 _ask_locked 換 session 的規則一樣
         if not model:
@@ -459,7 +464,8 @@ class Brain:
         if not (r and r.ok(resume, model, ph)):
             if r:
                 r.close()
-            for k in [k for k in self._res if k != key][: max(0, len(self._res) - 2)]:  # 最多留 3 段對話的連線
+            idle = [k for k in self._res if k != key and not ((lk := self._locks.get(k)) and lk.locked())]  # 正在回答的不關
+            for k in idle[: max(0, len(self._res) - 2)]:  # 最多留 3 段對話的連線
                 self._res.pop(k).close()
             r = self._res[key] = _Resident(self._options(resume, model, True), resume, model, ph)
         return r
@@ -636,6 +642,7 @@ class Brain:
                     inner.cancel()  # 是外面（關機等）在取消：一起收掉
                     raise
                 except Exception as e:
+                    log.warning("這一則沒做完（%s）：%s", type(e).__name__, str(e)[:300])  # 以前只發到介面，事後在 log 查不到
                     bus.publish("error", text=str(e)[:500])
                     raise
                 finally:
@@ -754,7 +761,7 @@ class Brain:
         ctx += _dn
         fresh_ctx += _dn
         timing.mark(key, "skill")
-        skills.begin_turn(role, external=bool(_ln or blocks))  # session 回報、附件都是外部內容
+        skills.begin_turn(role, external=bool(_ln or blocks), read=bool(blocks))  # session 回報、附件都是外部內容
         sk_seen: dict[str, str] = dict((sess or {}).get("skills") or {})
         if role in ("user", "voice"):
             _fs = skills.REHEAR if unsure else ""
@@ -775,7 +782,7 @@ class Brain:
             ctx += "（系統：主人取消了上一則訊息，那件事不用再做，也不用提起。）\n\n"
             fresh_ctx += "（系統：主人取消了上一則訊息，那件事不用再做，也不用提起。）\n\n"
 
-        model, why = router.pick(prompt, role, (sess or {}).get("model", ""), (sess or {}).get("t", 0.0))
+        model, why = router.pick(prompt, role, (sess or {}).get("model", ""), (sess or {}).get("t", 0.0), bool((sess or {}).get("q")))
         if blocks and router.mode() == "auto" and model != router.default_model():
             model, why = router.default_model(), "有附件"  # 檔案是外部內容：不交給小模型
         if router.is_gateway(model):
@@ -820,7 +827,8 @@ class Brain:
         if sid:
             turns = (sess.get("turns", 0) + 1) if sess and sess["id"] == sid else 1
             self._sessions[key] = {"id": sid, "turns": turns, "mem_hash": _mem_hash(), "prompt_hash": _prompt_hash(),
-                                   "model": model, "t": time.time(), "skills": sk_seen}
+                                   "model": model, "t": time.time(), "skills": sk_seen,
+                                   "q": reply.rstrip().endswith(("?", "？"))}  # 最後是在問主人：他的回答留在同一個模型
             self._save()
         from . import gem as _gem
         if _gem.RELAYED in reply:  # Rebekah 已經直接回答主人（ask_gem 裡念過、記過了）：Jarvis 這回合不再多講

@@ -51,7 +51,7 @@ class Settings:
     jarvis_smtp_port: int = int(_get("JARVIS_SMTP_PORT", "587"))
     jarvis_imap_host: str = _get("JARVIS_IMAP_HOST", "")
     jarvis_email_watch_interval: int = int(_get("JARVIS_EMAIL_WATCH_INTERVAL", "90"))  # 秒；0 = 不檢查新信
-    # 主人的台大信箱和 NTU COOL（只讀）；密碼和 token 用 scripts/set_secret.sh 填
+    # 主人的台大信箱和 NTU COOL（只讀）；密碼和 cookie 用 scripts/set_secret.sh 填
     gpu_hosts: tuple[str, ...] = _list("GPU_HOSTS", "local")  # 介面 GPU 面板要看的主機
     disk_hosts: tuple[str, ...] = _list("DISK_HOSTS", "")  # 同一個面板上只看「在不在線＋剩多少硬碟」的裝置
     dev_session: str = _get("DEV_SESSION", "Jarvis開發")  # 負責開發 JARVIS 的 Claude session 名稱（缺功能時找它）；空的＝不找
@@ -65,7 +65,6 @@ class Settings:
     ntu_mail_password: str = _get("NTU_MAIL_PASSWORD", "")
     ntu_mail_proto: str = _get("NTU_MAIL_PROTO", "pop3").lower()  # pop3 = NTU Webmail；imap = NTU Mail 2.0（Exchange）
     ntu_mail_host: str = _get("NTU_MAIL_HOST", "") or ("mail.ntu.edu.tw" if _get("NTU_MAIL_PROTO", "pop3").lower() == "imap" else "msa.ntu.edu.tw")
-    ntu_cool_token: str = _get("NTU_COOL_TOKEN", "")
     ntu_cool_url: str = _get("NTU_COOL_URL", "https://cool.ntu.edu.tw")
     # 主人的 GitHub（只讀）；token 用 scripts/set_secret.sh GITHUB_TOKEN 填（fine-grained，只給唯讀權限）
     github_token: str = _get("GITHUB_TOKEN", "")

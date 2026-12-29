@@ -10,10 +10,12 @@ import asyncio
 import contextlib
 import fcntl
 import logging
+import re
 import signal
 import socket
 import struct
 import sys
+import time
 
 import uvicorn
 
@@ -24,7 +26,38 @@ from .events import bus
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("claude_agent_sdk._internal.transport.subprocess_cli").setLevel(logging.WARNING)  # 每開一次小模型就一行「Using bundled Claude Code CLI」
 log = logging.getLogger("jarvis")
+
+
+class _Expected(logging.Filter):
+    """關閉中，JARVIS 開的 claude 子程序跟著被關掉（exit 143 = 收到 SIGTERM）：預期中的事，記成 INFO，不要混在真的錯誤裡。
+    不是關閉中的時候照樣是 ERROR。"""
+
+    def filter(self, r: logging.LogRecord) -> bool:
+        if r.levelno >= logging.ERROR and lifecycle.stopping and re.search(r"exit code:? (?:143|-15)\b", r.getMessage()):
+            r.levelno, r.levelname = logging.INFO, "INFO"
+        return True
+
+
+logging.getLogger("claude_agent_sdk._internal.query").addFilter(_Expected())
+STANDBY_NOTE_EVERY = 6 * 3600
+
+
+def _standby_note(e: Exception) -> None:
+    """已經有一個 JARVIS 在跑、這個待命。同一台上有兩個啟動器時，另一個每分鐘會來試一次（一天一千多行）：
+    只有第一次、之後每 6 小時記一次警告，其餘降成 debug。"""
+    mark = settings.data_dir / f".standby-{socket.gethostname()}"
+    try:
+        recent = time.time() - mark.stat().st_mtime < STANDBY_NOTE_EVERY
+    except OSError:
+        recent = False
+    if recent:
+        log.debug("%s；這台待命", e)
+        return
+    log.warning("%s；這台待命（之後每分鐘重試一次，6 小時內不再重複記這一行）", e)
+    with contextlib.suppress(OSError):
+        mark.touch()
 
 EXIT_STANDBY = 75
 
@@ -76,7 +109,7 @@ async def main() -> int:
     try:
         prev = lifecycle.acquire()
     except lifecycle.AlreadyRunning as e:
-        log.warning("%s；這台待命", e)
+        _standby_note(e)
         return EXIT_STANDBY
     diag.install()  # 收自己的錯誤：要在任何 uvicorn server 之前
 
@@ -86,10 +119,18 @@ async def main() -> int:
 
         tg = build_app()
 
+    async def tg_text(text: str, **kw) -> None:
+        """Telegram 送不出去只記一筆。通知是順便的：不能讓呼叫的人跟著中斷
+        （2026-12-28：主人按了「現在重啟」，通知送不出去，重啟就沒做；12-27 session 的監看也被它中斷過）。"""
+        try:
+            await send_text(tg, text, **kw)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Telegram 送不出去：%s", type(e).__name__)
+
     async def notify(text: str, speak: str = "", full: str = "") -> None:
         bus.publish("notice", text=text, **({"speak": speak} if speak else {}), **({"full": full[:20000]} if full else {}))
         if tg:
-            await send_text(tg, text)
+            await tg_text(text)
 
     server.notify = notify
 
@@ -113,20 +154,23 @@ async def main() -> int:
         if tg:
             import io
 
-            await send_text(tg, text)
+            await tg_text(text)
             for name, data in files:
-                try:
-                    await tg.bot.send_document(settings.telegram_owner_id, io.BytesIO(data), filename=name)
+                if len(data) > 49 * 1024 * 1024:  # Telegram bot 的上限是 50 MB：不用試
+                    await tg_text(f"⚠️ 檔案 {name} 超過 Telegram 的 50 MB 上限，請在 JARVIS 介面下載", voice=False)
+                    continue
+                try:  # 預設 20 秒寫不完大檔（2026-12-28 一支 mp4 逾時）
+                    await tg.bot.send_document(settings.telegram_owner_id, io.BytesIO(data), filename=name, read_timeout=120, write_timeout=120)
                 except Exception:  # noqa: BLE001
                     log.exception("檔案 %s 傳給主人失敗", name)
-                    await send_text(tg, f"⚠️ 檔案 {name} 傳不出去（可能太大）", voice=False)
+                    await tg_text(f"⚠️ 檔案 {name} 傳不出去（可能太大）", voice=False)
 
     async def urgent(text: str) -> None:
         """🚨 提醒：介面 + Telegram 文字 + 語音訊息（語音讓手機多響一次、鎖屏也聽得到內容）。
         語音一定附（就算 TELEGRAM_VOICE_ALL=false）；合成失敗只記 log，不影響文字。"""
         bus.publish("notice", text=text)
         if tg:
-            await send_text(tg, text, voice=True)
+            await tg_text(text, voice=True)
 
     from . import alerts
 
@@ -135,7 +179,7 @@ async def main() -> int:
     api = _QuietServer(_config(settings.server_host, "info"))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, lambda s=sig: (log.info("收到 %s，關閉中", s.name), setattr(api, "should_exit", True)))
+        loop.add_signal_handler(sig, lambda s=sig: (setattr(lifecycle, "stopping", True), log.info("收到 %s，關閉中", s.name), setattr(api, "should_exit", True)))
 
     async def on_lost() -> None:
         api.should_exit = True
@@ -189,6 +233,7 @@ async def main() -> int:
         n = live.say_name(name)
         prompt = (f"（系統事件）{host} 上的 Claude session「{name}」（口頭叫它「{n}」，不要念 ID）在等主人回答：\n{question[:1500]}\n\n"
                   "請用 ask_owner 跳卡片給主人選：問題一句話講清楚（會念出來：用它在做的專案稱呼它、講重點，不要念路徑或 ID），選項 2 到 4 個（從它的問題整理出來），"
+                  "它編號列出來的如果只是報告的重點，那些不是選項：選項只放它真的要主人挑的答案，它問的是開放的問題就放兩三個最可能的回答。"
                   "最後一個選項是「我自己回」。主人選了具體答案，就用 send_to_claude_session 把答案傳回那個 session，"
                   "然後簡短跟主人說已經回了；選「我自己回」或沒回答就什麼都不用做。")
 
@@ -208,8 +253,9 @@ async def main() -> int:
         tasks.append(asyncio.create_task(session_alerts.watch(
             session_report, settings.session_alert_interval, settings.session_alert_min_turn)))
         log.info("監看所有 Claude session 的狀態，每 %ss 一次", settings.session_alert_interval)
-    from . import own_mail
+    from . import ntu_cool, own_mail
 
+    tasks.append(asyncio.create_task(ntu_cool.keep()))
     if own_mail.configured() and settings.jarvis_email_watch_interval > 0:
         tasks.append(asyncio.create_task(own_mail.watch(server.notify, settings.jarvis_email_watch_interval)))
         log.info("檢查 JARVIS 信箱 %s 的新信，每 %ss 一次", settings.jarvis_email, settings.jarvis_email_watch_interval)
@@ -237,6 +283,7 @@ async def main() -> int:
     try:
         await api.serve()  # Ctrl+C / SIGTERM 會讓這行結束
     finally:
+        lifecycle.stopping = True  # 不是收到訊號結束的（例如鎖被別台接手）也算關閉中
         for s in (extra, public):
             if s:
                 s.should_exit = True

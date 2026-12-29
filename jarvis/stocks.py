@@ -54,6 +54,7 @@ TPE, NYC = ZoneInfo("Asia/Taipei"), ZoneInfo("America/New_York")
 _SYM_OK = re.compile(r"^\^?[A-Z0-9.\-=]{1,15}$")
 
 _quotes: dict[str, tuple[float, dict]] = {}
+_tw_down = [0.0, 0]  # 證交所連不上：幾點再試、連續失敗幾次
 _hist: dict[str, tuple[float, list[float], str]] = {}  # sym -> (抓的時間, 收盤價, 最後一天日期)
 _fc_running = False
 
@@ -192,11 +193,20 @@ async def _quote_all(c: httpx.AsyncClient, syms: list[str]) -> dict[str, dict]:
     need = [s for s in syms if not (s in _quotes and now - _quotes[s][0] < QUOTE_TTL)]
     tw = [s for s in need if is_tw(s)]
     us = [s for s in need if not is_tw(s)]
-    try:
-        for s, q in (await _tw_quotes(c, tw)).items():
-            _quotes[s] = (now, q)
-    except Exception as e:  # noqa: BLE001
-        log.warning("證交所報價失敗：%r", e)
+    if tw and now >= _tw_down[0]:
+        try:
+            for s, q in (await _tw_quotes(c, tw)).items():
+                _quotes[s] = (now, q)
+            if _tw_down[1]:
+                log.info("證交所報價恢復了（之前連續失敗 %d 次）", _tw_down[1])
+            _tw_down[:] = [0.0, 0]
+        except Exception as e:  # noqa: BLE001
+            _tw_down[1] += 1
+            _tw_down[0] = now + min(600, 15 * 2 ** min(_tw_down[1], 6))  # 30 秒、1、2、4、8 分鐘…最多 10 分鐘後再試
+            if _tw_down[1] == 3:  # 開盤時偶爾逾時一次很常見，不算事（只記 INFO）；連續 3 次才記一行警告。以前每次都記，一早上幾十行
+                log.warning("證交所報價連續 3 次沒拿到，隔久一點再試：%r", e)
+            elif _tw_down[1] == 1:
+                log.info("證交所報價這次沒拿到：%r", e)
     if us:
         try:
             for s, x in (await _spark(c, us, "1d", "5m")).items():

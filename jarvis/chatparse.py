@@ -52,9 +52,11 @@ def _say(d):
     if t.startswith("[Request interrupted"):
         return "sys", "你中斷了它"
     who = "you"
-    j = re.search(r"\[Jarvis（.*?ref:\w+\]\s*(.*?)(?:\n*（直接在這個對話裡回答就好.*)?$", t, re.S)
+    j = re.search(r"\[(Jarvis（|主人本人在 JARVIS).*?ref:\w+\]\s*(.*?)(?:\n*（直接在這個對話裡回答就好.*)?$", t, re.S)
     if j or "（經 Jarvis 轉達" in t:
-        who, t = "jarvis", (j[1] if j else re.sub(r"（經 Jarvis 轉達.*", "", t, flags=re.S))
+        who, t = "you" if j and j[1] != "Jarvis（" else "jarvis", (j[2] if j else re.sub(r"（經 Jarvis 轉達.*", "", t, flags=re.S))
+    elif "（主人本人在 JARVIS 介面" in t:
+        t = re.sub(r"（主人本人在 JARVIS 介面.*", "", t, flags=re.S)
     elif kind == "peer":
         who = "peer"
     t = re.sub(r"</?(cross-session-message|untrusted|pasted_content)[^>]*>", "", t).strip()

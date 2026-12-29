@@ -224,8 +224,38 @@ while [ -e "$f" ]; do cmp -s "$t" "$f" && { echo "$f"; exit 0; }; i=$((i+1)); f=
 mv -n "$t" "$f" && echo "$f" """
 
 
-async def _save(f: Attachment) -> str:
-    """原樣存到伺服器的收件匣，回傳 主機:路徑。同名不覆蓋，內容一樣就用原本那份；權限只有主人能讀，不能執行。"""
+_SAVE_PS = r"""$ErrorActionPreference = 'Stop'
+$b = [Convert]::FromBase64String('__DATA__'); $d = Join-Path $env:USERPROFILE ('jarvis-inbox\' + __DAY__)
+[void][IO.Directory]::CreateDirectory($d); $s = __STEM__; $x = __EXT__; $i = 1; $f = Join-Path $d ($s + $x)
+while ([IO.File]::Exists($f)) { if ((Get-FileHash -LiteralPath $f).Hash -eq '__SHA__') { $f; exit 0 }; $i++; $f = Join-Path $d "$s-$i$x" }
+[IO.File]::WriteAllBytes($f, $b); $f"""
+
+
+async def _save_win(host: str, f: Attachment, day: str, stem: str, ext: str, sha: str) -> str:
+    from . import win_host
+
+    script = _SAVE_PS
+    for k, v in (("__DAY__", win_host._ps_str(day)), ("__STEM__", win_host._ps_str(stem)), ("__EXT__", win_host._ps_str(ext)),
+                 ("__SHA__", sha.upper()), ("__DATA__", base64.b64encode(f.data).decode())):
+        script = script.replace(k, v)
+    try:
+        code, out, err = await win_host.ps(host, script, timeout=120)
+    except (win_host.WinError, OSError) as e:
+        raise AttachmentError(f"{f.name} 沒有存到 {host}（{e}）") from None
+    path = win_host.text_of(out).strip()
+    if code or not re.match(r"[A-Za-z]:\\", path):
+        raise AttachmentError(f"{f.name} 沒有存到 {host}（{(err.strip() or f'exit {code}')[-150:]}）")
+    return path
+
+
+async def save_on(host: str, files: list[Attachment]) -> list[str]:
+    """session 視窗傳的檔案：不管什麼類型都原樣存到那個 session 所在的主機，回傳那台上的路徑。"""
+    return [(await _save(f, host)).partition(":")[2] for f in files]
+
+
+async def _save(f: Attachment, on: str = "") -> str:
+    """原樣存到伺服器的收件匣（on：指定存在哪一台），回傳 主機:路徑。同名不覆蓋，內容一樣就用原本那份；權限只有主人能讀，不能執行。"""
+    from . import filepaths, win_host
     from .sessions import ssh_opts
 
     name = re.sub(r"[^\w.()\[\] -]", "_", f.name).lstrip(". -") or "file"
@@ -233,9 +263,13 @@ async def _save(f: Attachment) -> str:
     stem, ext = (stem, dot + ext) if stem and len(ext) <= 10 else (name, "")
     stem = stem.encode()[:180].decode(errors="ignore").rstrip() or "file"
     args = [time.strftime("%Y-%m-%d"), stem, ext, hashlib.sha256(f.data).hexdigest()]
+    if on and win_host.is_windows(on):
+        at = f"{on}:{await _save_win(on, f, *args)}"
+        filepaths.note_upload(f.name, at)
+        return at
     cmd = "bash -c " + " ".join(shlex.quote(x) for x in (_SAVE_SH, "inbox", *args))
     err = "沒有設定可以存的伺服器"
-    for host in _inbox():
+    for host in [on] if on else _inbox():
         how = ("bash", "-c", cmd) if host == "local" else ("ssh", *ssh_opts(), host, cmd)
         p = await asyncio.create_subprocess_exec(*how, stdin=asyncio.subprocess.PIPE,
                                                  stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -247,12 +281,10 @@ async def _save(f: Attachment) -> str:
             continue
         path = out.decode(errors="replace").strip()
         if p.returncode == 0 and path.startswith("/"):
-            from . import filepaths
-
             filepaths.note_upload(f.name, f"{host}:{path}")
             return f"{host}:{path}"
         err = f"{host}：{bad.decode(errors='replace').strip()[-150:] or f'exit {p.returncode}'}"
-    raise AttachmentError(f"{f.name} 讀不了，存到伺服器也沒成功（{err}）")
+    raise AttachmentError(f"{f.name} 沒有存成功（{err}）" if on else f"{f.name} 讀不了，存到伺服器也沒成功（{err}）")
 
 
 async def stash(files: list[Attachment]) -> None:

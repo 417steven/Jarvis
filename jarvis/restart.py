@@ -220,17 +220,23 @@ async def check() -> str:
 async def go(notify) -> bool:
     from . import updater
 
+    async def tell(text: str) -> None:  # 通知送不出去不能擋住重啟（2026-12-28：Telegram 連不上，主人選了現在重啟卻沒重啟）
+        try:
+            await notify(text)
+        except Exception:  # noqa: BLE001
+            log.warning("重啟的通知沒送出去", exc_info=True)
+
     if err := await check():
-        await notify(f"⚠️ 新改的程式有錯，先不重啟，現在的版本照常用：{err}")
+        await tell(f"⚠️ 新改的程式有錯，先不重啟，現在的版本照常用：{err}")
         return False
     if (await _git("rev-parse", "-q", "--verify", GOOD))[0] == 0:
         TRIAL.write_text("0\n")
-    await notify("🔄 JARVIS 現在重新啟動，大約 1 分鐘。")
+    await tell("🔄 JARVIS 現在重新啟動，大約 1 分鐘。")
     await asyncio.sleep(2)  # 讓上面那句先送出去
     code, out = await updater._sh("--restart", 30)
     if code:
         TRIAL.unlink(missing_ok=True)
-        await notify(f"⚠️ 重新啟動沒有成功：{out[-300:]}")
+        await tell(f"⚠️ 重新啟動沒有成功：{out[-300:]}")
     return code == 0
 
 

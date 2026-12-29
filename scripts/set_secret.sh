@@ -4,8 +4,14 @@
 set -euo pipefail
 NAME="${1:-}"
 ENV="$(cd "$(dirname "$0")/.." && pwd)/.env"
+# NTU COOL：LOGIN＝台大帳密（自動登入），COOKIE＝只貼瀏覽器的 cookie。不放 .env；先試能不能登入才存（jarvis/ntu_cool.py）
+if [ "$NAME" = NTU_COOL_LOGIN ] || [ "$NAME" = NTU_COOL_COOKIE ]; then
+  cd "$(dirname "$ENV")"; PY=".venv-$(hostname)/bin/python"; [ -x "$PY" ] || PY=".venv/bin/python"; [ -x "$PY" ] || PY=python3
+  if [ "$NAME" = NTU_COOL_LOGIN ]; then exec "$PY" -m jarvis.ntu_cool login; fi
+  exec "$PY" -m jarvis.ntu_cool
+fi
 case "$NAME" in
-  TELEGRAM_BOT_TOKEN|RETELL_API_KEY|ANTHROPIC_API_KEY|JARVIS_EMAIL_PASSWORD|GOOGLE_MAPS_API_KEY|SPOTIFY_CLIENT_ID|SPOTIFY_CLIENT_SECRET|GEMINI_API_KEY|NTU_MAIL_USER|NTU_MAIL_PASSWORD|NTU_COOL_TOKEN|GITHUB_TOKEN|HEALTH_MAIL_KEY|DISCORD_WEBHOOK_URL) ;;
+  TELEGRAM_BOT_TOKEN|RETELL_API_KEY|ANTHROPIC_API_KEY|JARVIS_EMAIL_PASSWORD|GOOGLE_MAPS_API_KEY|SPOTIFY_CLIENT_ID|SPOTIFY_CLIENT_SECRET|GEMINI_API_KEY|NTU_MAIL_USER|NTU_MAIL_PASSWORD|GITHUB_TOKEN|HEALTH_MAIL_KEY|DISCORD_WEBHOOK_URL) ;;
   *) echo "用法：bash scripts/set_secret.sh TELEGRAM_BOT_TOKEN"; exit 1 ;;
 esac
 read -r -s -p "貼上 $NAME 後按 Enter（畫面不會顯示）: " VAL; echo

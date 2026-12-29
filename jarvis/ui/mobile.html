@@ -212,9 +212,9 @@
     <div class="row"><span>Mercury 模式<small>黑白灰的儀表板樣式，也可以打 /mercury</small></span><button id="mcSw" class="sw" role="switch" aria-label="Mercury 模式"></button></div>
   </div>
 </section>
-<script src="ui/vendor/sesslist.js?v=6"></script>
-<script src="ui/vendor/newsess.js?v=7"></script>
-<script src="ui/vendor/sesschat.js?v=20"></script>
+<script src="ui/vendor/sesslist.js?v=8"></script>
+<script src="ui/vendor/newsess.js?v=9"></script>
+<script src="ui/vendor/sesschat.js?v=28"></script>
 <script src="ui/vendor/song.js?v=1"></script>
 <script>window.ENTITY_CFG = { n: 34000, geom: () => window.orbGeom() };</script>
 <script src="ui/vendor/entity.js?v=25"></script>
@@ -309,7 +309,8 @@ function renderCards() {
       if (a.edit.tail) { const t = document.createElement("div"); t.className = "tail"; t.textContent = a.edit.tail; c.append(t); }
     }
     const ops = document.createElement("div"); ops.className = "ops";
-    (a.options || []).forEach((label, index) => {
+    // 同一類同意一次（主人 2026-12-26）：多一顆「執行，以後不用再問」，編號接在最後一個選項後面
+    [...(a.options || []), ...(a.always ? ["執行，以後不用再問"] : [])].forEach((label, index) => {
       if (a.edit && a.edit.hide && a.edit.hide.includes(index)) return;
       const b = document.createElement("button"); b.textContent = label;
       b.addEventListener("click", async () => {
@@ -320,7 +321,9 @@ function renderCards() {
       });
       ops.append(b);
     });
-    c.append(ops); box.append(c);
+    c.append(ops);
+    if (a.always) { const t = document.createElement("div"); t.className = "tail"; t.textContent = "「以後不用再問」只算這一類：" + a.always; c.append(t); }
+    box.append(c);
   }
   if (pending.size) feed.scrollTop = feed.scrollHeight;
 }
@@ -490,6 +493,7 @@ function speakable(md) {
     .replace(/^\s*\|?[-:| ]+\|[-:| ]*$/gm, "").replace(/\|/g, "，").replace(/^#+\s*/gm, "").replace(/^\s*[-*>]\s+/gm, "").replace(/[*_~]/g, "")
     .replace(/\n{2,}/g, "。\n").slice(0, 800);
 }
+const cut160 = (x) => { const o = []; while (x.length > 160) { const i = x.lastIndexOf(" ", 160), n = i > 96 ? i : 160; o.push(x.slice(0, n)); x = x.slice(n).trimStart(); } if (x) o.push(x); return o; };   // 切在空白上，不把英文單字切成兩半（firstline.py 的 _cut160 是同一套）
 function sentences(text) {
   const parts = speakable(text).split(/(?<=[。！？!?；;\n])|(?<=\.)(?=\s)/).map((x) => x.trim()).filter(Boolean);
   const isEn = (t) => !CJK.test(t) && (t.match(/[A-Za-z]/g) || []).length >= 3;
@@ -499,7 +503,7 @@ function sentences(text) {
     if (last && isEn(last) === isEn(p) && (last.length < (out.length === 1 ? 6 : 14) || p.length < 4) && last.length + p.length < 120) out[out.length - 1] += (isEn(p) ? " " : "") + p;
     else out.push(p);
   }
-  return out.flatMap((x) => x.match(/[\s\S]{1,160}/g));
+  return out.flatMap(cut160);
 }
 function speak(text, who) {   // 一則一則念（Jarvis 說「我問一下 Rebekah」之後接她的回答，不會互相切掉）
   if (!localVoice || !actx) return;
@@ -811,7 +815,7 @@ document.addEventListener("touchend", unlockAudio, { passive: true }); document.
         const [lb, col] = SS[x.state] || [x.state, "#888"], d = el("div", "s"), st = el("span", "st", lb), m = el("span", "m");
         d.dataset.id = x.id; d.dataset.g = "s"; st.style.color = col;
         const del = el("button", "sdel", "×"); del.type = "button"; del.setAttribute("aria-label", "刪除");
-        const h = el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "") + " "); h.insertAdjacentHTML("beforeend", modelChip(x.model) + " " + tokChip(x.tok));
+        const h = el("span", "h", x.host + (x.kind === "bg" ? "　背景" : "") + " "); h.insertAdjacentHTML("beforeend", modelChip(x.model) + " " + tokChip(x.tok)); if (x.ah != null && window.CHAT && CHAT.acctDot) h.insertAdjacentHTML("afterbegin", CHAT.acctDot(x.ah));
         m.append(el("span", "nm", x.name), h);
         d.append(el("span", "sgrip", "⋮⋮"), m, st, del); return d;
       }));

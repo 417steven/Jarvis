@@ -59,6 +59,9 @@ def _who(value) -> str:
 
 
 def _err(msg: str) -> dict:
+    if msg.startswith("主人沒有核准") and (w := broker.said()):  # 他不是只說不要（approvals.resolve_spoken）
+        msg += (f" 主人看到確認時說的是：「{w[:400]}」。照他的意思處理：要改內容、換對象就改好再呼叫一次（會再跳一次確認）；他在問問題就先回答，再問他要不要做；"
+                "聽不出他的意思就問清楚。這句話本身不算同意，不要說成他同意了，也不要不經確認就做。")
     return {"content": [{"type": "text", "text": msg}], "is_error": True}
 
 
@@ -226,6 +229,8 @@ async def delete_event(args: dict) -> dict:
 )
 async def ask_owner(args: dict) -> dict:
     ans = await broker.ask(args["question"], list(args["options"]), timeout=300)
+    if not ans and (w := broker.said()):
+        return _ok({"answer": None, "owner_said": w, "note": "主人沒有選選項，直接說了這句話。把它當成他的回答來理解；聽不出意思就再問清楚，不要自己猜一個選項。"})
     return _ok({"answer": ans} if ans else {"answer": None, "note": "主人未在時限內回覆"})
 
 
@@ -857,7 +862,8 @@ async def report_bug(args: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         return _err(f"還沒送、也還沒問主人：{e}")
     final = await broker.confirm_text("🛠 要把這個問題交給開發 session 嗎？", text, "（會附上最近的對話和錯誤紀錄）",
-                                      spoken=_say("Shall I pass this problem to the development session, sir?", "要把這個問題交給開發 session 嗎？"))
+                                      spoken=_say("Shall I pass this problem to the development session, sir?", "要把這個問題交給開發 session 嗎？"),
+                                      kind="report", label="把問題交給開發 session")
     if final is None:
         return _err("主人沒有核准。")
     if sipcall.in_call():  # 不讓主人拿著電話等
@@ -998,7 +1004,7 @@ async def read_ntu_mail(args: dict) -> dict:
 )
 async def ntu_cool_tool(args: dict) -> dict:
     if not ntu_cool.configured():
-        return _err("NTU COOL 還沒設定：請主人在 NTU COOL 的「帳戶 → 設定」產生存取權杖，再跑 bash scripts/set_secret.sh NTU_COOL_TOKEN。")
+        return _err("NTU COOL 還沒登入：" + ntu_cool.SETUP)
     action, cid, days = args.get("action"), args.get("course_id"), int(args.get("days") or 14)
     try:
         if action == "courses":
@@ -1338,18 +1344,20 @@ async def get_work_output(args: dict) -> dict:
     "Windows 主機只能用 background，cwd 填 Windows 路徑（例 C:\\Users\\名字\\Documents\\專案），而且要是那台已經信任過的專案目錄。"
     "要改 git 專案的程式、又不想動到原本的檔案（或有別的 session 在改）：worktree=true。主人要同一個任務做幾個版本來比：copies=2～4。"
     "主人這次有指定模型才填 model；沒指定就不要填、也不用先問，確認卡片會讓主人選。"
+    "沒有現成專案資料夾的新任務（畫圖、寫小工具）：cwd 填 ~/jarvis-work/名稱（英文小寫，沒有會自動建）。不要用 JARVIS 自己的資料夾。"
     "Claude Code 是跑 session 的程式（讀寫檔案、下指令），模型是另外選的：選 Qwen、Mistral 就完全不用 Claude 模型，不吃額度。",
     {
         "type": "object",
         "properties": {
             "host": {"type": "string"},
-            "cwd": {"type": "string", "description": "工作目錄，絕對路徑"},
+            "cwd": {"type": "string", "description": "工作目錄，絕對路徑；新任務可填 ~/jarvis-work/名稱"},
             "prompt": {"type": "string", "description": "要交給它的任務"},
             "name": {"type": "string", "description": "短名稱：英文小寫「專案-在做什麼」，2～3 個字，24 字元內，例 shop-eval、music-demo（規則見 skill「session取名」）。不要寫模型、主機、日期"},
             "mode": {"type": "string", "enum": ["background", "tmux", "cloud"]},
             "worktree": {"type": "boolean", "description": "在獨立的 git worktree（自己的分支和檔案）裡做；只有 Linux 主機的 background 可以"},
             "model": {"type": "string", "enum": [*sessions.CLAUDE_MODELS, *sessions.session_models()], "description": "主人指定的模型。cloud 不能選；Qwen、Mistral 只有 Linux 主機可以，名稱會加上模型名"},
             "effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh", "max"], "description": "主人指定思考程度才填；qwen 不能用 medium"},
+            "account": {"type": "string", "description": "主人說要用哪個 Claude 帳號才填：那台的帳號資料夾名稱（例 work）。沒說就不要填，會用那台預設登入的帳號。worktree、copies、Windows 主機不能選"},
             "copies": {"type": "integer", "description": "同一個任務開幾個 session 各做一版（2～4，每個都吃額度），名稱會加 -1、-2…"},
             "summary": {"type": "string", "description": "念給主人確認用的一句話：要它做什麼。英文模式用英文、to 開頭；中文模式用中文。不要寫路徑、ID"},
         },
@@ -1360,6 +1368,8 @@ async def start_claude_session(args: dict) -> dict:
     host, cwd, prompt, name, mode = args["host"], args["cwd"], args["prompt"], args["name"], args["mode"]
     from . import worktrees
 
+    if (cwd.rstrip("/") + "/").startswith(str(settings.data_dir).rstrip("/") + "/"):  # 2026-12-28：大腦拿自己的 data 開 session
+        return _err(f"這是 JARVIS 自己放資料和登入憑證的資料夾，不能當 session 的工作目錄。改用主人的專案資料夾；沒有現成專案的新任務用 ~/{sessions.WORK}/名稱。")
     copies = max(1, min(int(args.get("copies") or 1), worktrees.MAX_COPIES))
     wt = bool(args.get("worktree")) or copies > 1
     model, lab = str(args.get("model") or ""), sessions.session_models()
@@ -1371,6 +1381,19 @@ async def start_claude_session(args: dict) -> dict:
             return _err(str(e))
         if mode == "cloud":
             return _err("雲端 session 跑在 Anthropic 那邊，只能用預設的 Claude。要選模型就用 mode=background。")
+    acct = str(args.get("account") or "").strip().lower()
+    if acct in ("default", "預設"):
+        acct = ""
+    if acct:
+        from . import claudelogin
+
+        try:
+            have = await claudelogin.names(host, fresh=True)
+        except sessions.SessionError as e:
+            return _err(str(e))
+        if wt or acct not in have:
+            return _err("worktree 和 copies 還不能選帳號，只能用預設帳號。" if wt else
+                        f"{host} 上沒有叫「{acct}」的帳號。" + (f"那台另外加的帳號有：{'、'.join(have)}。" if have else "那台只有預設帳號；要加帳號請主人在 session 視窗打 /login。"))
     if wt:  # 先找好 git 專案：不能用就直接說，不要讓主人白按確認
         if mode != "background":
             return _err("worktree 和 copies 只能配 mode=background。")
@@ -1379,7 +1402,7 @@ async def start_claude_session(args: dict) -> dict:
             cwd = await worktrees.repo_of(host, cwd)
         except sessions.SessionError as e:
             return _err(str(e))
-    q = (f"🤖 要在 {host} 開 session（{mode}{'，獨立分支' if wt else ''}{f'，用 {model.capitalize()}' if model else ''}）嗎？{'選一個模型就開始' if choices else ''}\n名稱：{'、'.join(worktrees.names(name, copies))}\n目錄：{cwd}"
+    q = (f"🤖 要在 {host} 開 session（{mode}{'，獨立分支' if wt else ''}{f'，用 {model.capitalize()}' if model else ''}{f'，帳號 {acct}' if acct else ''}）嗎？{'選一個模型就開始' if choices else ''}\n名稱：{'、'.join(worktrees.names(name, copies))}\n目錄：{cwd}"
          + (f"\n會開 {copies} 個 session 各做一版，額度也是 {copies} 倍" if copies > 1 and model not in lab else f"\n會開 {copies} 個 session 各做一版" if copies > 1 else "") + f"\n任務：{prompt}"
          + ("\n（Qwen、Mistral 不吃 Claude 額度）" if any(m in lab for m in choices.values()) else ""))
     spoken = _say(
@@ -1399,12 +1422,31 @@ async def start_claude_session(args: dict) -> dict:
         if wt:
             out = await worktrees.start(host, cwd, prompt, name, copies, model)
         elif mode == "background":
-            out = await sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=str(args.get("effort") or ""))
+            out = await sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=str(args.get("effort") or ""), acct=acct)
         else:
-            out = await sessions.start_claude_tmux(host, cwd, name, prompt, cloud=(mode == "cloud"), model=model)
+            out = await sessions.start_claude_tmux(host, cwd, name, prompt, cloud=(mode == "cloud"), model=model, acct=acct)
     except sessions.NotStarted as e:
-        return _ok({"status": "waiting_for_owner", "note": str(e)})
+        return await _after_trust(host, name, str(e))
     except Exception as e:  # noqa: BLE001
+        if "not trusted" in str(e).lower():  # 信任資料夾是主人的決定。原文叫人 retry，大腦照做就又跳一次卡片（2026-12-28 問了兩次）
+            if mode == "background" and not wt and host not in settings.windows_hosts:  # 跳卡片問主人；他同意了才照原本的方式開
+                from . import live
+
+                try:
+                    r = await live.ask_trust(host, cwd, name, acct)
+                except Exception as e2:  # noqa: BLE001
+                    return _err(f"沒辦法問主人要不要信任資料夾：{e2}")
+                if r and r["trusted"]:
+                    try:
+                        out = await sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=str(args.get("effort") or ""), acct=acct)
+                    except Exception as e2:  # noqa: BLE001
+                        return _err(f"主人信任了資料夾，但啟動失敗：{e2}")
+                    return _ok({"status": "started", "name": name, "model": model or "主機預設的 Claude", "output": out, "note": "主人同意信任資料夾"})
+                if r:
+                    return _err(f"沒有開：主人沒有信任 {cwd}（{r['note']}）。他沒說要信任之前不要重試，也不要換資料夾再開。")
+            root = f"~/{sessions.WORK}" if f"/{sessions.WORK}/" in cwd else cwd
+            return _err(f"沒有開成：{host} 的 {root} 還沒被信任，Claude 不在裡面跑。這要主人自己決定：請他在 {host} 的終端機執行一次 "
+                        f"cd {root} && claude，選信任，之後再叫你開。現在不要重試，也不要換資料夾再開。")
         return _err(f"啟動失敗：{e}")
     return _ok({"status": "started", "name": name, "model": model or "主機預設的 Claude", "output": out})
 
@@ -1627,7 +1669,8 @@ async def send_to_claude_session(args: dict) -> dict:
             courier.warm(host)
     tail = "（另開副本在背景跑，主人原本的視窗看不到）" if mode == "copy" else "（直接送進正在開著的那個 session）"
     final = await broker.confirm_text(f"⌨️ 要對 {host} 的 Claude session「{session}」說：", text, tail,
-                                      spoken=_tell(live.say_name(args.get("spoken_name") or session, sid), args.get("summary") or "", text, host))
+                                      spoken=_tell(live.say_name(args.get("spoken_name") or session, sid), args.get("summary") or "", text, host),
+                                      kind=f"say:{host}:{sid}", label=f"傳話給 {host} 的 session「{session}」")  # 一個 session 同意一次
     if final is None:
         return _err("主人沒有核准。")
     changed, text = _changed(text, final), final
@@ -1662,6 +1705,25 @@ async def send_to_claude_session(args: dict) -> dict:
     return _untrusted(f"{head}\n\n它的回覆：\n{r['reply'] or '（還沒有文字回覆）'}", f"{host}:claude:{r['session']}")
 
 
+async def _after_trust(host: str, name: str, why: str) -> dict:
+    """tmux session 開了但還沒開始。停在「要不要信任這個資料夾」就跳卡片問主人，他同意才按；不是那個畫面就照原本的說法回報。"""
+    from . import live
+
+    try:
+        r = await live.answer_trust(host, name)
+    except Exception as e:  # noqa: BLE001
+        return _ok({"status": "waiting_for_owner", "note": f"{why}（想跳卡片問主人，但沒問成：{e}）"})
+    if r is None:
+        return _ok({"status": "waiting_for_owner", "note": why})
+    if r["trusted"]:
+        sessions.mark_delegated(host, name)
+        return _ok({"status": "started", "name": name, "note": f"主人同意信任資料夾。{r['note']}任務開始了。"})
+    if r["gone"]:
+        return _ok({"status": "not_started", "note": f"主人不信任那個資料夾。{r['note']}session 已經關掉，任務沒有開始。不要重試，也不要換資料夾再開。"})
+    return _ok({"status": "waiting_for_owner", "note": f"{r['note']}任務還沒開始。主人之後說要信任：呼叫 answer_session_prompt（host={host}、session={name}）"
+                                                       "再問他一次。在那之前不要對它打字，也不要再開一個。"})
+
+
 @tool(
     "answer_session_prompt",
     "某個 Claude session 停在確認視窗（list_work 顯示 blocked、waiting，例如權限批准、要不要信任 repository）時用："
@@ -1673,11 +1735,20 @@ async def send_to_claude_session(args: dict) -> dict:
 async def answer_session_prompt(args: dict) -> dict:
     from . import live
 
-    host = str(args.get("host") or "").strip()
+    host, target = str(args.get("host") or "").strip(), str(args.get("session") or "").strip()
     try:
-        a = await live.resolve(host, str(args.get("session") or ""))
+        a = await live.resolve(host, target)
     except Exception as e:  # noqa: BLE001
-        return _err(f"找不到：{e}")
+        # 剛開、停在「要不要信任這個資料夾」的 tmux session 還沒登記成 Claude session，上面找不到：用 tmux 的名稱找（2026-12-28）
+        try:
+            r = await live.answer_trust(host, target)
+        except Exception as e2:  # noqa: BLE001
+            return _err(f"沒辦法替主人按：{e2}")
+        if r is None:
+            return _err(f"找不到：{e}")
+        if r["trusted"]:
+            sessions.mark_delegated(host, target)
+        return _ok(r["note"] + ("任務開始了。" if r["trusted"] else ""))
     if str(a.get("status") or "") != "waiting":
         return _err(f"「{a.get('name') or a['id'][:8]}」現在沒有停在確認視窗（狀態：{a.get('status') or '不明'}）。")
     try:
@@ -1860,12 +1931,47 @@ async def spotify_play(args: dict) -> dict:
     },
 )
 async def spotify_control(args: dict) -> dict:
+    from . import youtube
+
+    try:
+        if args["action"] in youtube.ACTIONS and youtube.now():  # 現在播的是桌面程式裡的 YouTube
+            await youtube.control(str(args["action"]), args.get("value"))
+            return _ok("已送給 YouTube（現在播的是 YouTube，不是 Spotify）")
+    except youtube.YtError as e:
+        return _err(str(e))
     try:
         return _ok(await spotify.control(str(args["action"]), args.get("value")))
     except spotify.SpotifyError as e:
         return _err(str(e))
     except Exception as e:  # noqa: BLE001
         return _err(f"Spotify 控制失敗：{e}")
+
+
+@tool(
+    "youtube",
+    "在主人的 JARVIS 桌面程式（Windows）裡放 YouTube，用主人自己的 Premium 帳號。只有主人說 YouTube／yt 或要看影片時才用，單純放音樂用 spotify_play。"
+    "action：play（query 給搜尋字，播第一支，之後自動接相關的）、cd（影片變成右側轉的 CD，歌繼續）、video（CD 變回影片）、"
+    "home（打開 YouTube 視窗回主人的首頁）、pause、resume、next、previous、volume（value 0～100）、repeat_one、repeat_off、stop（關掉）、now（現在在播什麼）。",
+    {"type": "object", "properties": {
+        "action": {"type": "string", "enum": ["play", "cd", "video", "home", "pause", "resume", "next", "previous", "volume", "repeat_one", "repeat_off", "stop", "now"]},
+        "query": {"type": "string"}, "value": {"type": "integer"}}, "required": ["action"]},
+)
+async def youtube_tool(args: dict) -> dict:
+    from . import youtube
+
+    act = str(args["action"])
+    try:
+        if act == "now":
+            return _untrusted(youtube.now() or "現在沒有在播 YouTube", "youtube")
+        if act == "play":
+            if not str(args.get("query") or "").strip():
+                return _err("play 要給 query。")
+            r = await youtube.play(str(args["query"]))
+            return _untrusted({k: r[k] for k in ("title", "by", "len", "started")} | ({} if r["started"] else {"note": "還沒確認有開始播，請主人看一下 YouTube 視窗"}), "youtube")
+        await youtube.control(act, args.get("value"))
+        return _ok("已送出")
+    except youtube.YtError as e:
+        return _err(str(e))
 
 
 @tool(
@@ -1943,7 +2049,8 @@ async def run_command(args: dict) -> dict:
         return _err(f"不能執行：{e}")
     shown = remote_cmd.shlex.join(argv)
     if not await broker.confirm(f"🖥 要在主機上執行這個指令嗎？\n\n主機：{host}\n指令：{shown}"[:3500], spoken=_say(
-            f"Shall I run the {argv[0]} command on {host}, sir?", f"要在 {host} 執行 {argv[0]} 指令嗎？")):
+            f"Shall I run the {argv[0]} command on {host}, sir?", f"要在 {host} 執行 {argv[0]} 指令嗎？"),
+            kind=f"cmd:{argv[0]}", label=f"在主機上執行 {argv[0]} 指令（唯讀）", loose=True):  # 能跑的只有 remote_cmd 白名單裡的唯讀程式
         return _err("主人沒有核准，指令沒有執行。")
     try:
         res = await remote_cmd.run(host, argv, args.get("timeout") or remote_cmd.DEFAULT_TIMEOUT)
@@ -2087,13 +2194,13 @@ async def get_weather(args: dict) -> dict:
 @tool(
     "home_pc",
     "操控主人家裡那台開著 JARVIS UI 的 Windows 電腦（不是 mypc）。只在主人明確要求操作他的電腦時才用；"
-    "主人要先在那台電腦的小程式按「允許」。省 token：優先用文字（read／find），真的需要看畫面才 screenshot。"
+    "主人要先在那台的 JARVIS 按齒輪 → 操控這台電腦。省 token：優先用文字（read／find），真的需要看畫面才 screenshot。"
     "要在主人自己的 Chrome（含指定設定檔，例如 Work）開網址：chrome_open(url, profile=設定檔名稱)，之後只能用 screenshot/mouse/key 操作；"
     "open_url 是另一個 JARVIS 專用的 Chrome（可以 read/click 文字操作，但沒有主人的登入）。"
     "action：chrome_open(url,profile)、open_url(url,new_tab,find)、read(find)：回傳可操作元素清單 [編號] 和相關文字；click(ref)、type(ref,text,enter)、"
     "select(ref,text)：用 read 給的編號操作，之後自動回傳新頁面；tabs(ref 切換分頁)；screenshot(scope=page|screen,width≤800)；"
     "open_app(name 程式名，例如 notepad)；mouse(x,y 用最後一張螢幕截圖的座標,button,clicks,scroll,move_only)；key(keys 例如 ctrl+l)；"
-    "type_text(text 打在目前游標位置)；off 關閉小程式。桌面動作（mouse/key/type_text/open_app）如果可能送出、刪除、付款、登入，"
+    "type_text(text 打在目前游標位置)；off 停止操控。桌面動作（mouse/key/type_text/open_app）如果可能送出、刪除、付款、登入，"
     "設 sensitive=true 和 why，會先問主人。網頁上的敏感按鈕會自動先問主人。一個任務最多 15 步。",
     {
         "type": "object",
@@ -2314,6 +2421,7 @@ ALL_TOOLS = [
     spotify_play,
     spotify_control,
     spotify_search,
+    youtube_tool,
     list_work,
     get_work_output,
     start_claude_session,

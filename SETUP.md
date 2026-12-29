@@ -95,7 +95,7 @@ Some secrets can be entered without echoing them or leaving them in shell histor
 bash scripts/set_secret.sh GEMINI_API_KEY
 ```
 
-The script accepts `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `GITHUB_TOKEN`, `JARVIS_EMAIL_PASSWORD`, `NTU_MAIL_USER`, `NTU_MAIL_PASSWORD`, `NTU_COOL_TOKEN`, `HEALTH_MAIL_KEY`, `DISCORD_WEBHOOK_URL` and `RETELL_API_KEY`. Edit `.env` by hand for the others, such as `SIP_PASS`, `TAVILY_API_KEY` and `LITELLM_API_KEY`.
+The script accepts `ANTHROPIC_API_KEY`, `TELEGRAM_BOT_TOKEN`, `GEMINI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `GITHUB_TOKEN`, `JARVIS_EMAIL_PASSWORD`, `NTU_MAIL_USER`, `NTU_MAIL_PASSWORD`, `HEALTH_MAIL_KEY`, `DISCORD_WEBHOOK_URL` and `RETELL_API_KEY`. Edit `.env` by hand for the others, such as `SIP_PASS`, `TAVILY_API_KEY` and `LITELLM_API_KEY`.
 
 ### Core settings
 
@@ -198,7 +198,7 @@ Restart JARVIS after changing `.env`.
 | JARVIS's own mailbox | `JARVIS_EMAIL`, `JARVIS_EMAIL_PASSWORD`, `JARVIS_SMTP_HOST`, `JARVIS_IMAP_HOST` | |
 | GitHub | `GITHUB_TOKEN`, `GITHUB_USER` | Use a fine-grained token with the least access you need |
 | Discord notifications | `DISCORD_WEBHOOK_URL` | |
-| NTU mail, NTU COOL | `NTU_MAIL_USER`, `NTU_MAIL_PASSWORD`, `NTU_COOL_TOKEN` | Only useful at National Taiwan University |
+| NTU mail, NTU COOL | `NTU_MAIL_USER`, `NTU_MAIL_PASSWORD`; for NTU COOL run `bash scripts/set_secret.sh NTU_COOL_LOGIN` (stored in `data/`, not `.env`) | Only useful at National Taiwan University |
 | Speech engine | `STT_ENGINE`, `WHISPER_MODEL`, `WHISPER_DEVICE` | Can also be switched in the UI |
 
 ### Google Calendar and Gmail
@@ -284,10 +284,10 @@ The microphone needs HTTPS. With Tailscale, `tailscale serve --bg 8787` gives yo
 
 ## 9. Windows apps
 
-Both live in `desktop/`. Details are in [desktop/README.md](desktop/README.md) (Traditional Chinese).
+Everything is in `desktop/`. Details are in [desktop/README.md](desktop/README.md) (Traditional Chinese).
 
 - **JARVIS Desktop** (`jarvis_desktop.py`): the UI in its own window, with global push-to-talk (Alt+J, Alt+K), hand gestures and full screen (F11). Run `pip install pywebview` and then `pythonw jarvis_desktop.py`, or build an `.exe` with `build_windows.bat`. The first start asks for the server address and `UI_TOKEN`.
-- **JARVIS Control** (`home_helper.py`): lets JARVIS use the browser, mouse and keyboard of that PC. Set up JARVIS Desktop first, then run `install_home_helper.bat`. It needs Tailscale. After the first start, add the JARVIS machine's IP to `allow` in `%APPDATA%\JarvisDesktop\helper.json`. It stays off until you press the allow button in its window.
+- **Control this PC** (part of JARVIS Desktop since 1.5.0, formerly JARVIS Control): lets JARVIS use the browser, mouse and keyboard of that PC. Run `install_home_helper.bat` once for the packages. It needs Tailscale. Start it once from the gear menu, add the JARVIS machine's IP to `allow` in `%APPDATA%\JarvisDesktop\helper.json`, then reopen JARVIS Desktop. It is off every time JARVIS Desktop starts.
 
 ## 10. Secrets and personal data
 

@@ -26,7 +26,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Stre
 
 from . import google_auth, graph, lifecycle, localvoice, mercury, restart, spotify, voiceprint, webcall
 from . import router as brain_router
-from .approvals import broker
+from .approvals import SAID, broker
 from .config import settings
 from .events import bus
 
@@ -34,10 +34,10 @@ log = logging.getLogger("jarvis.ui")
 
 UI_DIR = Path(__file__).parent / "ui"
 COOKIE = "jarvis_ui"
-VENDOR = {"force-graph.min.js", "eventemitter3.umd.min.js", "retell-client-js-sdk.umd.js", "orbitron.woff2",
+VENDOR = {"deskapp.js", "force-graph.min.js", "eventemitter3.umd.min.js", "retell-client-js-sdk.umd.js", "orbitron.woff2",
           "silero_vad.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.wasm", "ort-wasm-simd-threaded.mjs",
           # MediaPipe 手勢（本機跑，不連外）
-          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js", "winpick.js", "web.js", "mercury.js", "mercury.css", "mcp.js",
+          "vision_bundle.mjs", "vision_wasm_internal.js", "vision_wasm_internal.wasm", "hand_landmarker.task", "gesture.js", "entity.js", "sesslist.js", "song.js", "worktrees.js", "projects.js", "skills.js", "newsess.js", "sesschat.js", "winpick.js", "web.js", "mercury.js", "mercury.css", "mcp.js", "autook.js",
           # 按鈕和視窗的質感、mercury 模式用的字（Geist，OFL 授權）
           "polish.css", "geist.woff2", "geist-mono.woff2"}
 router = APIRouter()
@@ -80,8 +80,16 @@ async def ui(req: Request):
 # cookie 不分 port，所以用一個 cookie 認裝置，設定存在 server（data/ui_prefs.json）。
 DEV_COOKIE = "jarvis_dev"
 PREF_KEYS = {"jarvis_layout", "jarvis_layout_v2", "jarvis_wake", "jarvis_tts", "jarvis_music_vol", "jarvis_client_id",
-             "jarvis_echo_g2", "jarvis_vad_debug", "jarvis_cmd_history", "jarvis_silero", "jarvis_news_cat"}
+             "jarvis_echo_g2", "jarvis_vad_debug", "jarvis_cmd_history", "jarvis_silero", "jarvis_news_cat",
+             "jarvis_hidden", "jarvis_mercury", "jarvis_layout_mercury", "jarvis_layout_mercury3"}   # 要跟 index.html 的 KEYS 一樣
 PREF_MAX = 40_000
+PREF_DEVICES = 50   # 最多記幾台「有設定」的裝置
+
+
+def _pref_blank(dev: str, prefs: dict) -> bool:
+    """這台什麼都還沒設定：只有自己的代號和一份空的版面（每個新的瀏覽器一開頁面就會送來這樣一筆）。"""
+    return (set(prefs) <= {"jarvis_client_id", "jarvis_layout", "jarvis_layout_v2"}
+            and prefs.get("jarvis_layout", "{}") in ("", "{}") and prefs.get("jarvis_client_id", dev) == dev)
 
 
 def _dev(req: Request) -> str:
@@ -118,10 +126,34 @@ async def api_prefs_set(req: Request):
     for k, v in new.items():
         if k in PREF_KEYS and isinstance(v, str) and len(v) <= PREF_MAX:
             mine[k] = v
+    if dev not in data and _pref_blank(dev, mine):
+        return {"ok": True}   # 沒有東西好記：不佔一個位子
     data[dev] = mine
-    if len(data) > 50:
+    # 空的不算數：以前它們把 50 個位子佔滿，新的裝置（主人的 Mac）版面就存不進來
+    if sum(1 for k, v in data.items() if not (isinstance(v, dict) and _pref_blank(k, v))) > PREF_DEVICES:
         raise HTTPException(status_code=400, detail="裝置太多")
     write_json(_prefs_file(), data)
+    return {"ok": True}
+
+
+_uilog_at: list[float] = []
+
+
+@router.post("/api/uilog")
+async def api_uilog(req: Request):
+    """介面回報的量測結果（例如 Mac 上拖曳光球慢了多久），寫進 log 給開發的人看。一分鐘最多 30 筆、一筆 400 字。"""
+    _guard(req)
+    now = time.time()
+    _uilog_at[:] = [t for t in _uilog_at if now - t < 60]
+    if len(_uilog_at) >= 30:
+        return {"ok": False}
+    _uilog_at.append(now)
+    try:
+        body = await req.json()
+    except Exception:
+        body = None
+    text = str(body.get("text", "") if isinstance(body, dict) else "")[:400]
+    log.info("介面回報 [%s] %s", _dev(req)[:7] or "-", re.sub(r"[\x00-\x1f\x7f]+", " ", text))
     return {"ok": True}
 
 
@@ -180,7 +212,7 @@ p{color:#7a8b99;font-size:13px;margin:0 0 22px;line-height:1.6}
 input{width:100%;box-sizing:border-box;padding:14px;border-radius:12px;border:1px solid #1d3a4a;background:#0a1620;color:#e8f6ff;font-size:20px;text-align:center;letter-spacing:.2em}
 button{margin-top:14px;width:100%;padding:14px;border-radius:12px;border:0;background:#2ee59d;color:#04130c;font-weight:700;font-size:16px}
 .err{color:#ff8a8a;min-height:20px;margin-top:12px;font-size:13px}</style></head><body>
-<form method="post" action="m/login"><h1>JARVIS</h1><p>在 Telegram 對 JARVIS 傳 /app 取得登入碼</p>
+<form method="post" action="m/login">__TO__<h1>JARVIS</h1><p>在 Telegram 對 JARVIS 傳 /app 取得登入碼</p>
 <input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="登入碼" autofocus required>
 <button>登入</button><div class="err">__ERR__</div></form></body></html>"""
 
@@ -233,12 +265,31 @@ def _login_cookie(req: Request, resp: Response) -> Response:
     return resp
 
 
+def _login_page(err: str = "", to: str = "", status: int = 200) -> HTMLResponse:
+    """登入頁。to="ui"：登入完直接進電腦版的操作介面（只認這一個值，不是任意網址）。"""
+    hidden = '<input type="hidden" name="to" value="ui">' if to == "ui" else ""
+    return HTMLResponse(LOGIN_HTML.replace("__ERR__", err).replace("__TO__", hidden), status_code=status,
+                        headers={"Cache-Control": "no-store"})
+
+
+@router.get("/")
+async def root(req: Request):
+    """根網址（例如 https://….ts.net）：登入過的，電腦去操作介面、手機去手機版；沒登入的去登入頁，電腦登入完直接進操作介面。
+    登入頁在 /m 本來就看得到，這裡沒有多透露什麼。2026-12-26：主人在 Mac 的 Chrome 開根網址只看到 {"detail":"Not Found"}。"""
+    if not settings.ui_token:
+        raise HTTPException(status_code=404)
+    phone = bool(re.search(r"Mobi|Android|iPhone|iPad", req.headers.get("user-agent", "")))
+    if req.cookies.get(COOKIE) and _authorized(req):
+        return RedirectResponse("m" if phone else "ui")  # 相對路徑：前面可能有轉接的前綴
+    return RedirectResponse("m" if phone else "m?to=ui")
+
+
 @router.get("/m")
 async def mobile(req: Request):
     if not settings.ui_token:
         raise HTTPException(status_code=404)
     if not _authorized(req):
-        return HTMLResponse(LOGIN_HTML.replace("__ERR__", ""), headers={"Cache-Control": "no-store"})
+        return _login_page(to=req.query_params.get("to", ""))
     if "token" in req.query_params:
         return _login_cookie(req, RedirectResponse("m", status_code=303))  # 相對路徑：前面可能有轉接的前綴
     resp = FileResponse(UI_DIR / "mobile.html", headers={"Cache-Control": "no-store"})
@@ -255,9 +306,13 @@ async def mobile_login(req: Request):
         raise HTTPException(status_code=404)
     from urllib.parse import parse_qs
 
-    code = (parse_qs((await req.body()).decode(errors="ignore")[:500]).get("code") or [""])[0]
+    form = parse_qs((await req.body()).decode(errors="ignore")[:500])
+    code, to = (form.get("code") or [""])[0], (form.get("to") or [""])[0]
     if not _check_login(code):
-        return HTMLResponse(LOGIN_HTML.replace("__ERR__", "登入碼不對或已過期"), status_code=401, headers={"Cache-Control": "no-store"})
+        return _login_page("登入碼不對或已過期", to, 401)
+    if to == "ui":  # 從根網址來的電腦：登入完進操作介面
+        bus.publish("notice", text="有一台裝置用登入碼登入了操作介面。")
+        return _login_cookie(req, RedirectResponse("../ui", status_code=303))
     bus.publish("notice", text="有一台裝置登入了手機版介面。")
     return _login_cookie(req, RedirectResponse("../m", status_code=303))
 
@@ -759,6 +814,30 @@ async def api_voice_engine_set(req: Request):
     return r
 
 
+@router.get("/api/voice/place")
+async def api_voice_place(req: Request):
+    """語音在哪裡跑：本機，或別台的顯示卡（voicefar）。"""
+    _guard(req)
+    from . import voicefar
+
+    return voicefar.status()
+
+
+@router.post("/api/voice/place")
+async def api_voice_place_set(req: Request):
+    """切換語音在哪裡跑（下一句就生效，不用重啟）。body：{place: local|server, host?}"""
+    _guard(req)
+    from . import voicefar
+
+    b = await req.json()
+    try:
+        r = voicefar.set_place(str((b or {}).get("place", "")), str((b or {}).get("host") or ""))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
+    bus.publish("notice", text=f"語音改在 {r['host']} 的顯示卡跑（開好之前、連不上的時候用本機）" if r["place"] == "server" else "語音改回本機跑")
+    return r
+
+
 @router.get("/api/voiceprint")
 async def api_voiceprint_status(req: Request):
     """聲紋過濾的狀態（有沒有建立、開關、門檻）。"""
@@ -956,7 +1035,7 @@ async def api_command(req: Request):
 
         await restart.request(when, server.notify, f"輸入列或語音說了 {plain[:80]!r}（{req.headers.get('user-agent', '')[:50]}）")
         return {"accepted": True}
-    if text == plain and not body.get("files") and body.get("card") is not False and (ans := broker.reply(plain)):  # card: False＝這句是在看到卡片之前講的
+    if text == plain and not body.get("files") and body.get("card") is not False and (ans := await broker.reply_heard(plain)):  # card: False＝這句是在看到卡片之前講的
         log.info("直接回答確認卡片：%r → %s", plain[:60], ans)
         return {"accepted": True, "answer": ans}
 
@@ -1241,12 +1320,18 @@ async def api_sessions_board(req: Request):
     _guard(req)
     from . import session_alerts
 
-    return {"items": [x for x in session_alerts.board() if not x.get("old")], "custom": bool(session_alerts._prefs()["order"])}
+    from . import claudelogin
+
+    items = [x for x in session_alerts.board() if not x.get("old")]
+    for x in items:  # 每列一個帳號顏色的點（不等：還沒查到就先不標）
+        a = claudelogin.of_session(x["host"], x["id"], 900)
+        x["ah"] = a.get("hue") if a and a.get("in") else None
+    return {"items": items, "archived": session_alerts.board(archived=True), "custom": bool(session_alerts._prefs()["order"])}
 
 
 @router.post("/api/sessions/board")
 async def api_sessions_board_edit(req: Request):
-    """面板上直接操作：reorder（ids）／remove（id，對話紀錄保留）／hide（id，只從面板隱藏）／rename（id、name）。"""
+    """面板上直接操作：reorder（ids）／remove（id，對話紀錄保留）／hide（id，封存：從清單收起來）／restore（id，放回清單）／rename（id、name）。"""
     _guard(req)
     from . import session_alerts, sessions
 
@@ -1265,10 +1350,10 @@ async def api_sessions_board_edit(req: Request):
             return {"ok": True, "result": await session_alerts.rename(sid[:64], str(body.get("name") or "").strip()[:60])}
         except (sessions.SessionError, live.LiveError) as e:
             raise HTTPException(status_code=409, detail=str(e)[:400]) from None
-    if action not in ("remove", "hide") or not sid:
+    if action not in ("remove", "hide", "restore") or not sid:
         raise HTTPException(status_code=400, detail="不認得的 action")
-    if action == "hide":
-        session_alerts.hide(sid[:64])
+    if action in ("hide", "restore"):
+        (session_alerts.hide if action == "hide" else session_alerts.restore)(sid[:64])
         return {"ok": True}
     try:
         return {"ok": True, "result": await session_alerts.remove(sid)}
@@ -1321,11 +1406,65 @@ async def api_session_say(req: Request):
     from . import live, sesschat, sessions
 
     b = await req.json()
+    if re.match(r"[/／]login\b", str(b.get("text") or "").strip(), re.I):  # 不要把 /login 打進它的畫面：會卡在登入視窗。登入走 /api/sessions/login
+        raise HTTPException(status_code=409, detail="這個視窗是舊版，還不認得 /login：重新整理頁面再打一次。")
     try:
         m = sesschat.CMD.match(str(b.get("text") or "").strip())
         if m:  # /model、/effort、/progress：視窗上的選單和按鈕也走這裡
             return {"ok": True, **await sesschat.command(str(b.get("id") or "")[:64], m)}
-        return {"ok": True, "how": await sesschat.say(str(b.get("id") or "")[:64], str(b.get("text") or ""), bool(b.get("voice")))}
+        return {"ok": True, "how": await sesschat.say(str(b.get("id") or "")[:64], str(b.get("text") or ""), bool(b.get("voice")), owner=True)}
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+
+
+@router.post("/api/sessions/login")
+async def api_session_login(req: Request):
+    """session 視窗的 /login：登入、換、加 Claude 帳號。acct＝哪個帳號資料夾（沒給＝這個 session 自己用的那個）。
+    list＝這台有哪些帳號；start＝要登入連結；code＝主人貼回登入頁給的代碼；cancel＝不登了；
+    add＝加一個帳號資料夾；trust＝把主人信任過的資料夾帶到那個帳號。連結和代碼不記 log、不發事件。"""
+    _guard(req)
+    from . import claudelogin, live, sesschat, sessions
+
+    b = await req.json()
+    act = str(b.get("action") or "start")
+    try:
+        sid = str(b.get("id") or "")[:64]
+        host = sesschat._find(sid)["host"]
+        mine = sessions.acct_of(sid)
+        acct = mine if b.get("acct") is None else str(b.get("acct"))[:64]
+        if acct and not sessions.ACCT_RE.match(acct):
+            raise HTTPException(status_code=400, detail="帳號名稱格式不對")
+        if act == "list":
+            return {"ok": True, "accounts": await claudelogin.accounts(host), "mine": mine,
+                    "hosts": claudelogin.hosts_of(claudelogin.place(host)), "windows": host in settings.windows_hosts}
+        if act == "start":
+            return {"ok": True, **await claudelogin.start(host, acct)}
+        if act == "code":
+            return {"ok": True, **await claudelogin.code(host, str(b.get("code") or ""), acct)}
+        if act == "cancel":
+            await claudelogin.cancel(host, acct)
+            return {"ok": True}
+        if act == "add":
+            return {"ok": True, "accounts": await claudelogin.add(host, str(b.get("name") or "")[:40], b.get("trust") is True)}
+        if act == "trust":
+            return {"ok": True, "n": await claudelogin.trust(host, acct)}
+    except (live.LiveError, sessions.SessionError) as e:
+        raise HTTPException(status_code=409, detail=str(e)[:400]) from None
+    raise HTTPException(status_code=400, detail="不認得的動作")
+
+
+@router.post("/api/sessions/files")
+async def api_session_files(req: Request):
+    """session 視窗附的檔案：存到那個 session 所在的主機，回傳路徑；介面再把路徑寫進要說的話。"""
+    _guard(req)
+    from . import attachments, live, sesschat, sessions
+
+    b = await req.json()
+    try:
+        files = attachments.from_json(b.get("files"))
+        return {"ok": True, "paths": await attachments.save_on(sesschat._find(str(b.get("id") or "")[:64])["host"], files)}
+    except attachments.AttachmentError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except (live.LiveError, sessions.SessionError) as e:
         raise HTTPException(status_code=409, detail=str(e)[:400]) from None
 
@@ -1376,7 +1515,7 @@ async def api_projects(req: Request):
     _guard(req)
     from . import projects, session_alerts, worktrees
 
-    return projects.panel(session_alerts.board(), worktrees.latest())
+    return projects.panel(session_alerts.board(), worktrees.latest(), session_alerts.board(archived=True))
 
 
 @router.post("/api/projects")
@@ -1504,6 +1643,25 @@ async def vendor_file(name: str):
     return FileResponse(UI_DIR / "vendor" / name, media_type=mt, headers={"Cache-Control": "max-age=86400"} if mt else None)
 
 
+@router.get("/api/approvals/auto")
+async def api_auto_list(req: Request):
+    """主人選過「這一類以後不用再問」的動作。"""
+    _guard(req)
+    from . import approvals
+
+    return {"items": approvals.auto_items()}
+
+
+@router.post("/api/approvals/auto")
+async def api_auto_remove(req: Request):
+    """收回一類（之後又會問）。這裡只能收回，不能新增：新增只有主人在卡片上選。"""
+    _guard(req)
+    from . import approvals
+
+    approvals.auto_remove(str((await req.json()).get("remove") or "")[:300])
+    return {"ok": True, "items": approvals.auto_items()}
+
+
 @router.post("/api/approve")
 async def api_approve(req: Request):
     _guard(req)
@@ -1517,12 +1675,12 @@ async def api_approve(req: Request):
     if "say" not in body and str(body.get("index", "")) == str((card.get("edit") or {}).get("when", "-")) and restart.parse_when(draft or "") is None:
         raise HTTPException(status_code=400, detail="看不懂這個時間，可以打「10 分鐘」「半小時」或「23:00」")
     if "say" in body:  # 語音對話中主人口頭回答：聽得出是哪個選項才算
-        answer, alive = broker.resolve_spoken(str(body.get("req_id", "")), str(body.get("say", "")), draft)
+        answer, alive = await broker.hear(str(body.get("req_id", "")), str(body.get("say", "")), draft)
         if answer is None and alive:
             raise HTTPException(status_code=422, detail="聽不出是同意還是取消")
         if answer is not None:
             log.info("口頭回答確認卡片：%r → %s", str(body.get("say", ""))[:60], answer)
-            return {"answer": answer}
+            return {"answer": answer, **({"said": True} if answer == SAID else {})}  # said：講的是別的話，大腦會直接回他，頁面不用先應「好的」
         raise HTTPException(status_code=410, detail="已逾時或已回答")
     answer = broker.resolve(str(body.get("req_id", "")), str(body.get("index", "")), draft)
     if answer is None:
@@ -1635,6 +1793,31 @@ async def api_home_helper(req: Request):
 
 
 # ---------- 股市框 ----------
+@router.post("/api/yt/state")
+async def api_yt_state(req: Request):
+    """桌面程式的介面回報：這台能放 YouTube、現在在播什麼。"""
+    _guard(req)
+    from . import youtube
+
+    now = (await req.json()).get("now")
+    if dev := _dev(req):
+        youtube.note(dev, now if isinstance(now, dict) else None)
+    return {"dev": dev}
+
+
+@router.get("/api/yt/search")
+async def api_yt_search(req: Request, q: str = ""):
+    _guard(req)
+    from . import youtube
+
+    if not q.strip():
+        raise HTTPException(status_code=400, detail="沒有要找的字")
+    try:
+        return {"items": await youtube.search(q.strip()[:100])}
+    except youtube.YtError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+
+
 @router.get("/api/stocks")
 async def api_stocks(req: Request):
     """台股（證交所 MIS 即時）＋美股（Yahoo）報價、近 60 日收盤，和 Chronos 的短期預測區間（僅供參考）。"""

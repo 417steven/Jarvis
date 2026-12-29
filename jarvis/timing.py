@@ -8,9 +8,13 @@ tool 用工具（每個工具分開算）、wait 等主人按核准、answer 回
 """
 from __future__ import annotations
 
+import json
+import logging
 import time
 
 from .events import bus
+
+log = logging.getLogger(__name__)
 
 _stt = {"s": 0.0, "t": 0.0}   # 最近一次語音辨識：花了幾秒、什麼時候做完
 _cur: dict[str, "Turn"] = {}  # 正在跑的任務（每個對話一個）
@@ -118,3 +122,23 @@ def _finish(t: Turn) -> None:
     last = {"at": time.time(), "text": t.text[:120], "role": t.role, "who": t.who, "model": t.model,
             "total": round(sum(r["s"] for r in out), 3), "rows": out, "speech": round(t.speech, 3)}
     bus.send("timing", **last)
+    _log(t)
+
+
+def _log(t: Turn) -> None:
+    """每個任務記一行（主人 2026-12-24）：找最慢的那幾輪卡在哪一段。不記主人說了什麼。
+    first = 開始到模型動筆寫回覆的秒數（沒寫回覆就是 None）；segs 照種類加總，工具每個分開。"""
+    try:
+        from . import mercury
+
+        first, acc, by = None, 0.0, {}
+        for kind, name, sec, _new in t.segs:
+            if kind == "answer" and first is None:
+                first = round(acc, 2)
+            acc += sec
+            k = f"tool:{name}" if kind == "tool" else kind
+            by[k] = by.get(k, 0.0) + sec
+        log.info("任務計時 %s", json.dumps({"role": t.role, "who": t.who, "model": t.model, "mercury": mercury.on(), "total": round(acc, 2), "first": first,
+                                        "speech": round(t.speech, 2), "segs": {k: round(v, 2) for k, v in by.items() if v >= 0.005}}, ensure_ascii=False))
+    except Exception:  # noqa: BLE001  記不成不影響回答
+        log.debug("任務計時沒記到", exc_info=True)

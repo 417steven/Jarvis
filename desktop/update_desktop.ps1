@@ -23,6 +23,7 @@ try {
     Copy-Item -LiteralPath $p -Destination (Join-Path $dir ("jarvis_desktop.backup-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".py"))
     Copy-Item -LiteralPath (Join-Path $here "jarvis_desktop.py") -Destination $p -Force
     Copy-Item -LiteralPath (Join-Path $here "jarvis.ico") -Destination (Join-Path $dir "jarvis.ico") -Force
+    Copy-Item -LiteralPath (Join-Path $here "install_home_helper.bat") -Destination (Join-Path $dir "install_home_helper.bat") -Force
     Write-Host "已更新：$p（舊檔留在同一個資料夾）"
   }
   Done "完成。把 JARVIS 視窗關掉再打開，就是新版。"

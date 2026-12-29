@@ -98,7 +98,7 @@
     return /\bptt\b/.test(c) || (window.ptt && ptt.on) ? "hold" : /speaking/.test(c) ? "speak" : /busy|thinking|working/.test(c) ? "think" : /hearing|listening/.test(c) ? "listen" : "idle";
   }
   setInterval(() => {
-    if (!orb || !window.pywebview || !window.pywebview.api || !window.pywebview.api.orb_state) return;
+    if (!orb && !window.ctlOn || !window.pywebview || !window.pywebview.api || !window.pywebview.api.orb_state) return;
     const s = state(); if (s !== last) { last = s; try { window.pywebview.api.orb_state(s); } catch {} }
   }, 250);
   const poll = () => { if (!desk() || (typeof DEMO !== "undefined" && DEMO)) return; api().then(() => { if (!D.hidden) draw(); }).catch(() => {}); };

@@ -89,10 +89,29 @@ def _kokoro(d, so, threads: int, lexicons: tuple, zh_rules: bool = True):
 _tts_gpu = False  # 語音合成現在是不是用顯示卡（gpuvoice.py）
 
 
+def _kokoro_any(d, so, threads: int, lexicons: tuple, zh_rules: bool = True):
+    """顯示卡上連模型都開不起來（2026-12-24 換成 GTX 970：cuDNN 在這張舊卡上跑不動）：改用 CPU，重啟才會再試顯示卡。
+    以前這裡直接丟錯，整個 _load 跟著失敗，連 CPU 的語音辨識（SenseVoice）也不能用。"""
+    global _tts_gpu
+    try:
+        return _kokoro(d, so, threads, lexicons, zh_rules)
+    except Exception as e:  # noqa: BLE001
+        if not _tts_gpu:
+            raise
+        log.warning("語音合成在顯示卡上開不起來（%s），改用 CPU", str(e)[:160])
+        _tts_gpu = False
+        return _kokoro(d, so, threads, lexicons, zh_rules)
+
+
 def _gen(which: str, text: str, sid: int):
     """念一句（which：en = Lewis、mix = 中文混合聲音）。呼叫時已經拿著 _tts_lock。
     顯示卡上出錯（多半是記憶體不夠）：整組換回 CPU 再念一次，之後都用 CPU，重啟才會再試顯示卡。"""
     global _tts_gpu, _tts_en, _tts_mix
+    from . import voicefar
+
+    far = voicefar.tts(which, text, sid, settings.voice_speed)  # 切到 server 而且那台開好了：在那邊的顯示卡念；不行就照舊本機
+    if far is not None:
+        return far
     try:
         a = (_tts_en if which == "en" else _tts_mix).generate(text, sid=sid, speed=settings.voice_speed)
         if len(a.samples) or not _tts_gpu:
@@ -242,7 +261,8 @@ def _load() -> None:
     if _tts_en is None:
         gb = TTS_EN_DIR / "lexicon-gb-en.txt"
         extra = en_text.build_extra_lexicon(gb, EXTRA_LEX)
-        _tts_en = _kokoro(TTS_EN_DIR, so, threads, _en_lexicons(), zh_rules=False)
+        en_text.prune_guessed(OOV_LEX, gb, extra)
+        _tts_en = _kokoro_any(TTS_EN_DIR, so, threads, _en_lexicons(), zh_rules=False)
         _LEWIS_WORDS.update(en_text.load_words(*_en_lexicons()))
     if _asr_en is None and (ASR_EN_DIR / "encoder.int8.onnx").exists():
         try:
@@ -254,7 +274,7 @@ def _load() -> None:
         except Exception:  # noqa: BLE001
             log.exception("英文辨識模型（Parakeet）載入失敗，英文也用 SenseVoice")
     if _tts_mix is None:
-        _tts_mix = _kokoro(_build_mix_dir(), so, threads, ("lexicon-gb-en.txt", "lexicon-zh.txt"))
+        _tts_mix = _kokoro_any(_build_mix_dir(), so, threads, ("lexicon-gb-en.txt", "lexicon-zh.txt"))
         _load_en_words()
     if fresh_tts and _tts_gpu:
         _tts_pool.submit(_gpu_check)  # 在合成用的那條執行緒上測速、預熱；不等它（這裡拿著 _lock，等的話會跟排隊中的合成互卡）
@@ -283,14 +303,48 @@ _whisper_err = ""
 _whisper_loading = False
 
 
+_card: str | None = None  # 這張顯示卡為什麼跑不動 Whisper／Breeze（跑得動是空字串；None：還沒查）
+
+
+def _card_err() -> str:
+    """設定是用顯示卡跑 Whisper，但這張卡不行：回傳原因。只查一次，換了卡要重啟。
+    GTX 970 這種舊卡不支援半精度，只剩 float32：large 模型 4 GB 放不下；改在 CPU 跑一句 6 秒的話要 10 秒（2026-12-25 實測），不能用來對話。"""
+    global _card
+    if _card is None:
+        _card = ""
+        if settings.whisper_device == "cuda":
+            try:
+                _preload_cuda_libs()
+                import ctranslate2
+
+                if "int8_float16" not in ctranslate2.get_supported_compute_types("cuda"):
+                    _card = "這張顯示卡不支援半精度運算，跑不動"
+            except Exception as e:  # noqa: BLE001  沒有顯示卡、驅動或函式庫有問題
+                _card = f"顯示卡不能用（{str(e)[:120]}）"
+            if _card:
+                log.warning("Whisper／Breeze：%s，語音辨識改用 SenseVoice＋Parakeet（CPU）", _card)
+    return _card
+
+
 def stt_engine() -> str:
     from .storage import read_json
 
     e = (read_json(STT_FILE, {}) or {}).get("engine") or settings.stt_engine
+    if e in ("whisper", "breeze") and _card_err() and not _far(e):
+        return "auto"  # 選的引擎留著不改：換回跑得動的顯示卡、或切到 server 的顯示卡，就照原本選的
     return e if e in ENGINES else "auto"
 
 
+def _far(e: str):
+    """Whisper／Breeze 現在能不能在別台的顯示卡上跑（voicefar）：能就回傳代理的模型，不能回 None。"""
+    from . import voicefar
+
+    return voicefar.whisper(e)
+
+
 def _engine_ok(e: str) -> tuple[bool, str]:
+    if e in ("whisper", "breeze") and _far(e):
+        return True, ""
     if e in ("auto", "sensevoice"):
         return (ASR_DIR / "model.int8.onnx").exists(), "SenseVoice 模型不在 models/"
     if e == "parakeet":
@@ -300,9 +354,9 @@ def _engine_ok(e: str) -> tuple[bool, str]:
             import faster_whisper  # noqa: F401
         except ImportError:
             return False, "沒有安裝 faster-whisper"
-        return not _whisper_err, _whisper_err
+        return not (_whisper_err or _card_err()), _card_err() or _whisper_err
     if e == "breeze":
-        return (BREEZE_DIR / "model.bin").exists() and not _whisper_err, _whisper_err or "Breeze 模型不在 models/breeze-asr-25-ct2"
+        return (BREEZE_DIR / "model.bin").exists() and not (_whisper_err or _card_err()), _card_err() or _whisper_err or "Breeze 模型不在 models/breeze-asr-25-ct2"
     return False, "尚未安裝"
 
 
@@ -331,13 +385,17 @@ def set_stt_engine(e: str) -> dict:
         raise ValueError(f"{ENGINES[e]} 不能用：{why}")
     write_json(STT_FILE, {"engine": e})
     log.info("語音辨識引擎換成 %s", e)
-    if e in ("whisper", "breeze") and _whisper is None:
+    local = not _card_err()  # 本機的卡跑不動（這時是 server 的顯示卡在跑）：不要載本機的，載了只會失敗
+    if e in ("whisper", "breeze") and _whisper is None and local:
         threading.Thread(target=_load_whisper_safe, name="whisper-load", daemon=True).start()
     global _breeze
-    if e == "breeze" and _breeze is None:
+    if e == "breeze" and _breeze is None and local:
         threading.Thread(target=_load_breeze, name="breeze-load", daemon=True).start()
     elif e != "breeze":
         _breeze = None  # 不用了就放掉 GPU 記憶體
+    from . import voicefar
+
+    voicefar.resync()  # 語音 server 開著的話，那邊也換成這個引擎
     return stt_status()
 
 
@@ -476,20 +534,25 @@ _TAG = re.compile(r"<\|[^|]*\|>")
 def _stt_sync(pcm16: bytes, sample_rate: int, fast: bool = False, wake: bool = False) -> str:
     global _whisper_err
     eng = stt_engine()
-    if (eng == "whisper" or eng == "breeze" and not wake) and not _whisper_err:   # Breeze 比較慢：喚醒偵測仍用 SenseVoice
+    far = _far(eng) if eng in ("whisper", "breeze") and not wake else None  # 喚醒偵測一直在聽，不送去 server
+    # Breeze 比較慢：喚醒偵測仍用 SenseVoice。本機的卡跑不動、server 又剛好不能用：這句也用 SenseVoice
+    if far or (eng == "whisper" or eng == "breeze" and not wake) and not (_whisper_err or _card_err()):
         samples = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
         if sample_rate != 16000:  # Whisper 要 16 kHz
             n = int(len(samples) * 16000 / sample_rate)
             samples = np.interp(np.linspace(0, len(samples) - 1, n), np.arange(len(samples)), samples).astype(np.float32)
         try:
-            text = _whisper_sync(samples, fast, wake, _load_breeze() if eng == "breeze" else None)
+            text = _whisper_sync(samples, fast, wake, far or (_load_breeze() if eng == "breeze" else None))
             if not _cc_s2t:  # 已載入就不要拿 _lock：不然辨識結果要排在語音合成後面（念長句時會卡好幾秒）
                 with _lock:
                     _load()
             return _cc_s2t.convert(text)
         except Exception as e:  # noqa: BLE001  GPU 出問題：這句改用 SenseVoice，之後也先不用 Whisper（重新選一次會再試）
-            _whisper_err = str(e)[:300]
-            log.exception("Whisper 辨識失敗，改用 SenseVoice")
+            if far:  # 是 server 那邊的問題：只有這句用 SenseVoice，那台好了就接回去
+                log.warning("語音 server 的辨識沒成功（%s），這句用本機的 SenseVoice", str(e)[:120])
+            else:
+                _whisper_err = str(e)[:300]
+                log.exception("Whisper 辨識失敗，改用 SenseVoice")
     with _lock:
         _load()
         samples = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
@@ -593,6 +656,9 @@ def _learn_later(new: dict[str, str]) -> None:
                 with _tts_lock:
                     _tts_en = eng
                     _LEWIS_WORDS.update(add)
+                from . import voicefar
+
+                voicefar.resync()  # 那台的字典也要有這些字
                 log.info("背景新增 %d 個字的發音：%s", len(add), ", ".join(add))
             except Exception:  # noqa: BLE001
                 log.exception("背景加入新字發音失敗")
@@ -977,6 +1043,9 @@ def _warmup_sync() -> None:
 
 
 async def warmup() -> None:
+    from . import voicefar
+
+    voicefar.ensure()  # 主人選了在 server 跑：現在就在背景開，開好之前用本機
     if available():
         try:
             await asyncio.to_thread(_warmup_sync)

@@ -20,11 +20,11 @@
 
 ## 能做什麼
 
-- **語音對話**：說「Jarvis」喚醒，可以隨時插話打斷；語音辨識和語音合成都在本機跑，不用付費 API
+- **語音對話**：說「Jarvis」喚醒，可以隨時插話打斷；語音辨識和語音合成都在自己的電腦跑（也可以搬到另一台的顯示卡），不用付費 API
 - **兩位助理**：Jarvis（Claude）和 Rebekah（Gemini，選配），各有自己的聲音
 - **行事曆、Gmail、待辦、提醒**：改行程、回信這類動作會先跳確認卡片
 - **遠端工作**：列出各台主機的 tmux、Claude Code session、GPU 使用；session 做完、問問題、等確認時通知你
-- **直接跟 session 對話**：點一下就跳出對話視窗（可以同時開好幾個），用打的或按住說話；可以換它的模型和 effort、選它要用的技能、請它回報進度，送錯了按 Esc 收回；也能新增 session、看 git worktree 的改動、照專案整理
+- **直接跟 session 對話**：點一下就跳出對話視窗（可以同時開好幾個），用打的或按住說話；可以換它的模型和 effort、選它要用的技能、請它回報進度，送錯了按 Esc 收回；可以傳檔案給它、封存、選用哪個 Claude 帳號；也能新增 session、看 git worktree 的改動、照專案整理
 - **打電話給你**：免費的網路電話（SIP／Linphone），可以自訂「什麼事發生就打給我」和勿擾時段
 - **技能**：`data/skills/` 裡的 Markdown，告訴 JARVIS 遇到某類要求時怎麼做，可以請它自己新增；也能同步給每台電腦的 Claude Code session 用
 - **長期記憶**：記住你的偏好、人和進行中的事，重開機後接續
@@ -32,9 +32,9 @@
 - **Mercury 模式**：工作用的 Jarvis，叫 Claude session 更快、畫面更專注，會多用一點記憶體（[跟 Jarvis 模式差在哪、實測數字](#17-mercury-模式)）
 - **[JARVIS, take over](#jarvis-take-over)**：把一個專案交給 Jarvis，它分給幾個 session 同時做，各自只改自己範圍的檔案
 - **認識自己**：它知道自己哪裡出錯、現在是哪一版，問它「你怎麼了」會先自我檢查再回答
-- **介面**：桌面版 `/ui`（每個框直接拖曳、改大小）、手機版 `/m`、Windows 桌面 App（全域按住說話）
+- **介面**：桌面版 `/ui`（每個框直接拖曳、改大小）、手機版 `/m`、Windows 桌面 App（全域按住說話、YouTube）
 - **手勢控制（beta）**：用鏡頭看你的手勢操作畫面，也能控制整台 Windows 電腦（[說明](#13-手勢控制beta)）
-- **JARVIS helper app（beta）**：裝在你的 Windows 電腦上，讓 JARVIS 幫你操作瀏覽器和滑鼠鍵盤，預設關閉（[說明](#19-jarvis-helper-appbeta)）
+- **操控你的 Windows 電腦（beta）**：桌面程式裡的功能，讓 JARVIS 幫你操作瀏覽器和滑鼠鍵盤，預設關閉（[說明](#19-操控這台電腦beta)）
 - 其他：Spotify、Google Maps 交通時間與出門提醒、天氣、新聞、股市、認歌、上網查資料、Telegram
 
 所有會花錢、對外送出或不可逆的動作，都要你按確認才會執行。
@@ -175,7 +175,9 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 <img src="docs/screenshots/desktop-connect.jpg" alt="桌面程式的連線設定頁" width="420">
 
-同一個資料夾還有 JARVIS helper app（beta），可以讓 JARVIS 操控那台電腦，見[說明](#19-jarvis-helper-appbeta)。
+桌面程式還能看 [YouTube](#10-音樂)，也能讓 JARVIS [操控那台電腦](#19-操控這台電腦beta)（beta）。
+
+Mac：在 `desktop` 資料夾執行 `bash build_mac.sh`，會打包成 app 放到桌面。
 
 ### 步驟 9：接上其他服務（選配）
 
@@ -280,11 +282,13 @@ ssh -N -L 8787:127.0.0.1:8787 <帳號>@<跑 JARVIS 的電腦>
 
 ### 4. 確認卡片
 
-會對外送出、花錢或不能復原的動作，例如寄信、改行程、傳話給 session，都會先跳出紅色卡片，按「執行」才會做，用說的回答也可以。
+會對外送出、花錢或不能復原的動作，例如寄信、改行程、傳話給 session，都會先跳出紅色卡片，按「執行」才會做。也可以用自己的話回答；你在講別的事、想改內容或反問時，不會當成同意。
 
 <img src="docs/screenshots/approval.jpg" alt="兩張確認卡片，第一張可以直接改內容" width="620">
 
 傳話給 session 的卡片可以直接改內容再送出。卡片擋到畫面時，拖曳標題移開。
+
+有些卡片多一顆「執行，以後不用再問」：之後同一類動作直接做，並在 ACTIVITY LOG 寫一筆。要收回，按齒輪拉到最下面的「免確認」，或打 `/approvals`。
 
 ### 5. Session
 
@@ -299,7 +303,7 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 | IDLE | 閒著 |
 | SHELVED | 你說先不處理 |
 
-做完、失敗或需要你時，JARVIS 會主動說。按住任何一列就能拖曳排序，可以排到任何位置；拖過之後照你的順序排，按「自動排序」恢復。右邊的 × 是刪除。
+做完、失敗或需要你時，JARVIS 會主動說。按住任何一列就能拖曳排序，可以排到任何位置；拖過之後照你的順序排，按「自動排序」恢復。右邊兩個按鈕是封存和刪除；封存的收在最下面的「已封存」，隨時可以復原。
 
 **跟 session 對話**：點任何一個 session，跳出對話視窗；可以同時開好幾個，各自拖到想要的位置。可以打字，也可以按住右下角的光球說話。它在等你選擇時，選項會直接出現在裡面。
 
@@ -311,7 +315,7 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 
 | 按鈕 | 做什麼 |
 |---|---|
-| 模型 | 換成 Opus、Sonnet、Haiku 或 Fable。只換這個 session，其他 session 和之後新開的不受影響 |
+| 模型 | 換成 Opus、Sonnet、Haiku 或 Fable。只換這個 session，其他 session 和之後新開的不受影響。它在忙也能換，換不了就先排著 |
 | effort | 想多久：low 最快，max 最仔細。一樣只換這個 session |
 | Skill | 勾選這個 session 要用的技能，按「套用」 |
 | 進度報告 | 請它用幾行摘要現在的進度。Jarvis 會記進專案摘要（沒有專案就記進記憶），之後問「那個做到哪了」就答得出來 |
@@ -326,6 +330,7 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 | `/effort high` | 換 effort |
 | `/progress` | 進度報告 |
 | `/skill` | 打開技能清單 |
+| `/login` | 登入、換 Claude 帳號，或加另一個帳號 |
 | `/stop` | 叫它停下手上的事 |
 | `/kill` | 關掉這個 session，會先跳確認 |
 | `/compact` | 請它把對話整理成摘要，騰出空間 |
@@ -336,9 +341,13 @@ SESSIONS 面板列出每台電腦上的 Claude Code session：
 
 **送錯了怎麼辦**：送出後一分鐘內按 Esc，它會停下來，剛剛那段字放回輸入框，改好再送。它做到一半想叫它停，按送出鈕右邊的紅色停止鈕或打 `/stop`。
 
+**傳檔案**：按輸入框旁的 +、拖進視窗或直接貼上。檔案存到那個 session 所在的電腦，單檔 20 MB 以內。
+
+**用好幾個 Claude 帳號**：打 `/login`，可以在同一台電腦加另一個帳號，開新 session 時再選用哪個。每個帳號一種顏色，標在清單和視窗上。Windows 主機只看得到帳號，不能從這裡登入。
+
 **叫出之前的話**：在輸入框按 ↑，會一則一則往回找你跟它說過的話，↓ 往回走。
 
-**開新的 session**：按 SESSIONS 標題旁的「＋」，選電腦、模型，寫任務，按「開始」。名稱可以讓 Jarvis 取。用說的也行：「在 server1 開一個 session，幫我加優惠碼欄位」。
+**開新的 session**：按 SESSIONS 標題旁的「＋」，選電腦、模型，寫任務，按「開始」。名稱可以讓 Jarvis 取。那個資料夾還沒被 Claude 信任時，會先跳卡片問你。用說的也行：「在 server1 開一個 session，幫我加優惠碼欄位」。
 
 <img src="docs/screenshots/new-session.jpg" alt="新增 session 的視窗" width="420">
 
@@ -431,6 +440,8 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 
 在正在播放的面板（畫面圖的 3），按住 CD 順時針轉是快轉，逆時針是倒轉；旁邊是上一首、循環、下一首和音量。
 
+**YouTube**（Windows 桌面程式才有）：齒輪裡的「YouTube」打開視窗，可以搜尋、貼連結，也能登入自己的帳號看首頁。按標題列的 CD 圖示，影片會縮成右邊那張 CD，歌繼續放。也可以打 `/yt play 歌名`，或直接說「用 YouTube 放……」。密碼直接打在 Google 的網頁，JARVIS 不讀也不存。
+
 ### 11. 行事曆、待辦、股市、裝置、新聞
 
 - **行事曆**：「下週三下午兩點加一個會議」。改動前會跳確認卡片
@@ -488,6 +499,8 @@ Worktree 是 git 的功能：同一個專案開好幾份獨立的資料夾，讓
 不想看到某些框：按齒輪裡的「視窗」或打 `/windows`，把開關關掉就會藏起來，「全部顯示」一次打開。每台裝置各自記住，空出來的位置可以直接把別的框拖過去。
 
 齒輪裡的按鈕都有指令可以直接打：`/3d`、`/particles`、`/grid`、`/glow`、`/labels`、`/center`、`/check`、`/reload`、`/settings`、`/mcp`。打 `/` 時，技能和指令會用不同顏色分開。
+
+**把語音搬到另一台的顯示卡**（選配）：跑 JARVIS 的電腦沒有夠新的 NVIDIA 顯示卡時，可以讓別台 Linux 主機來念和辨識。那台要寫在 `SESSION_HOSTS`，並照 `jarvis/voicefar.py` 開頭的指令裝好一次。之後按齒輪裡的「語音：本機」切換；連不上或太慢時，那一句自動用本機。
 
 ### 15. 系統檢查
 
@@ -584,16 +597,16 @@ JARVIS 可以接上你自己的 MCP server，用它提供的工具。按齒輪�
 - server 沒開也沒關係，JARVIS 照常運作，等它開了下一輪自動接上
 - server 跑在 Windows、JARVIS 跑在 WSL 時，在 `data/mcp.json` 那個 server 的設定加上 `"windows": true`
 
-### 19. JARVIS helper app（beta）
+### 19. 操控這台電腦（beta）
 
 > **Beta**：還在測試，操作時請在旁邊看著。
 
-裝在你自己的 Windows 電腦上的小程式（`desktop/home_helper.py`），讓 JARVIS 幫你操作那台電腦的瀏覽器和滑鼠鍵盤。例如說「在我的電腦打開這個網頁，幫我找價格」。
+Windows 桌面程式裡的功能（1.4.0 以前是另外一個程式 JARVIS Control），讓 JARVIS 幫你操作那台電腦的瀏覽器和滑鼠鍵盤。例如說「在我的電腦打開這個網頁，幫我找價格」。
 
-- **安裝**：點兩下 `desktop/install_home_helper.bat`，桌面會多一個「JARVIS Control」捷徑。電腦要有 Chrome 和 Python
-- **連線**：電腦要跟 JARVIS 在同一個 Tailscale／NetBird 網路。第一次執行後，在 `%APPDATA%\JarvisDesktop\helper.json` 的 `allow` 填 JARVIS 那台的 IP，只有名單裡的位址能連
-- **預設關閉**：在視窗上按「允許操控」才會接受指令
-- **馬上停下來**：按「停止」、關掉視窗、按 Ctrl+Alt+Shift+F12，或把滑鼠甩到螢幕左上角
+- **安裝**：先裝好[桌面程式](#步驟-8windows-桌面程式選配)，再點兩下 `desktop/install_home_helper.bat` 裝需要的套件。電腦要有 Chrome 和 Python
+- **連線**：電腦要跟 JARVIS 在同一個 Tailscale／NetBird 網路。第一次開始操控後，在 `%APPDATA%\JarvisDesktop\helper.json` 的 `allow` 填 JARVIS 那台的 IP，再重開桌面程式；只有名單裡的位址能連
+- **預設關閉**：按齒輪裡的「操控這台電腦」才開始，再按一次停止；重開 JARVIS 之後又是關的。操控時圓環會縮在右下角
+- **馬上停下來**：滑鼠移到圓環中心按「停止操控」、關掉 JARVIS、按 Ctrl+Alt+Shift+F12，或把滑鼠甩到螢幕左上角
 - 平常用 JARVIS 專用的 Chrome 設定檔，沒有你的登入；你明確要求時，才會用你自己的 Chrome 開網址
 - 登入、付款、送出表單、刪除這類動作，會先跳確認卡片問你
 
@@ -623,7 +636,7 @@ jarvis/            主程式
   tools.py         給大腦用的工具
   ui/              桌面版和手機版介面
   sipcall.py       網路電話
-  localvoice.py    本地語音辨識與合成
+  localvoice.py    本地語音辨識與合成（voicefar.py：搬到別台的顯示卡）
   session_alerts.py、live.py、sessions.py   監看和操作 Claude Code session
   mcpext.py        外部 MCP server
   restart.py       改了程式後問什麼時候重啟
@@ -631,7 +644,7 @@ jarvis/            主程式
   diag.py          自我檢查、收集自己的錯誤
   ARCHITECTURE.md  各部分的組成、什麼症狀先看哪裡
   timing.py        上一個任務每一步花的時間
-desktop/           Windows 桌面 App、家用電腦操控小程式
+desktop/           Windows／Mac 桌面 App（含 YouTube、操控這台電腦）
 scripts/           啟動、更新、登入、下載模型、jarvis-takeover（裝在各台主機，讓每個 session 只改自己範圍的檔案）
 data/              執行時的私人資料（不進版本控制，只有 skills/ 例外）
 models/            語音模型（不進版本控制）

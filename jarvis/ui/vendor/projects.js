@@ -2,6 +2,10 @@
 (function () {
   const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const ASK = ["waiting", "asking", "blocked", "failed"], PST = { active: "ACTIVE", paused: "PAUSED", done: "DONE" };
+  const arcOpen = new Set();   // 哪些專案的「已封存」是打開的
+  const ARC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg>';
+  const UNARC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2M20 8v11a2 2 0 0 1-2 2h-2M9 15l3-3 3 3M12 12v9"/></svg>';
+  const arcBtn = (s, res) => `<button type="button" class="sarc bare" data-arc="${esc(s.id)}"${res ? " data-res" : ""} aria-label="${res ? "從封存復原" : "封存這個 session"}">${res ? UNARC : ARC}</button>`;
   const A = {}, draft = {}, more = new Set();   // 每個在等主人的 session：它在問什麼、打到一半的回覆、主人自己點開的
   let P = { items: [], other: { sessions: [], worktrees: [] } }, SP = {}, ago = () => "", note = alert, UI = null;
   const WINS = [];   // 專案視窗（主人 2026-12-23：可以同時開好幾個專案）。每個視窗記自己在看哪個專案（cur）；關掉的留著下次用
@@ -29,12 +33,15 @@
   #prjp h3 { font: 600 13px var(--sans); color: var(--cyan); margin: 20px 0 6px; }
   #prjp h3 .padd { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; padding: 2px 8px; border-radius: 8px; border: 1px solid rgba(var(--ac), .3); background: none; color: var(--cyan); font: 500 12px/1.5 var(--sans); cursor: pointer; vertical-align: 1px; }
   #prjp h3 .padd:hover { background: rgba(var(--ac), .12); }
-  #prjp :is(.padd, .sdel) svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; display: block; }
-  #prjp .r .sdel { opacity: .4; padding: 4px; } #prjp .r:hover .sdel, #prjp .r .sdel:focus-visible { opacity: 1; }
-  #prjp .r { display: grid; grid-template-columns: 74px 1fr auto auto auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 13px; }
+  #prjp :is(.padd, .sdel, .sarc, .arcT) svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; display: block; }
+  #prjp .r :is(.sdel, .sarc) { opacity: .4; padding: 4px; } #prjp .r:hover :is(.sdel, .sarc), #prjp .r :is(.sdel, .sarc):focus-visible, #prjp .r.arc .sarc { opacity: 1; }
+  #prjp :is(.sarc, .arcT) svg { stroke-linejoin: round; } #prjp .r.arc > :not(.sarc) { opacity: .55; }
+  #prjp .arcT { display: flex; align-items: center; gap: 4px; margin: 8px 0 0; padding: 4px 0; border: 0; background: none; color: var(--muted); font: 500 12px/1.5 var(--sans); cursor: pointer; }
+  #prjp .arcT:hover, #prjp .arcT:focus-visible { color: var(--text); } #prjp .arcT svg { transition: rotate .15s; } #prjp .arcT[aria-expanded=true] svg { rotate: 90deg; }
+  #prjp .r { display: grid; grid-template-columns: 74px 1fr auto auto auto auto; gap: 2px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 13px; }
   #prjp .r .st { font: 600 11px var(--mono); border: 1px solid; border-radius: 4px; padding: 1px 0; text-align: center; } #prjp .r .nm { overflow-wrap: anywhere; } #prjp .r .h { color: var(--muted); font-size: 11px; }
-  #prjp .r .dt { grid-column: 2 / 6; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #prjp .r.shut { opacity: .55; } #prjp .r select { padding: 2px 4px; font-size: 11px; max-width: 120px; }
-  #prjp .ask { grid-column: 1 / 6; margin: 6px 0 4px; padding: 10px 12px; background: rgba(var(--ac), .06); border: 1px solid rgba(var(--ac), .22); border-radius: 8px; }
+  #prjp .r .dt { grid-column: 2 / -1; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #prjp .r.shut { opacity: .55; } #prjp .r select { padding: 2px 4px; font-size: 11px; max-width: 120px; }
+  #prjp .ask { grid-column: 1 / -1; margin: 6px 0 4px; padding: 10px 12px; background: rgba(var(--ac), .06); border: 1px solid rgba(var(--ac), .22); border-radius: 8px; }
   #prjp .ask .wh { color: var(--muted); font-size: 11px; margin-bottom: 4px; } #prjp .ask .tx { max-height: 230px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; }
   #prjp .ask .op { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; } #prjp .ask .op button { text-align: left; padding: 8px 12px; font-size: 13px; color: var(--text); white-space: normal; } #prjp .ask .op button small { display: block; color: var(--muted); font-size: 11px; }
   #prjp .ask .rp { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; } #prjp .ask textarea { flex: 1; min-width: 0; resize: vertical; min-height: 36px; background: #0a1621; border: 1px solid rgba(var(--ac), .3); color: var(--text); border-radius: 8px; padding: 8px 10px; font: 13px/1.5 var(--sans); }
@@ -65,7 +72,7 @@
   @media (max-width: 760px) { #prjp .pbd { flex-direction: column; } #prjp .pls { width: auto; max-height: 28%; border-right: 0; border-bottom: 1px solid rgba(var(--ac), .18); } #prjp .r { grid-template-columns: 74px 1fr auto; } #prjp .r select { grid-column: 2; justify-self: start; } #prjp .r .dt { grid-column: 2 / 4; } }
   </style>`.replace(/#prjp(?![\w-])/g, ":is(#prjp,.prjp)"));
   const box = document.getElementById("projList"), shown = () => WINS.filter((w) => !w.D.hidden);
-  const all = () => [...P.items, ...(P.other.sessions.length || P.other.worktrees.length ? [{ id: "", name: "未分類", state: "", summary: "", ...P.other }] : [])];
+  const all = () => [...P.items, ...(P.other.sessions.length || P.other.worktrees.length || (P.other.archived || []).length ? [{ id: "", name: "未分類", state: "", summary: "", ...P.other }] : [])];
   const count = (x, f) => x.sessions.filter((s) => f(s.state)).length;
   function chip(x) {
     // 跟 SESSIONS 用同一套字和顏色：最需要主人處理的那個
@@ -83,10 +90,12 @@
     for (const w of shown()) detail(w);
   }
   const ORD = ["waiting", "asking", "blocked", "stuck", "working", "finished", "idle", "failed", "shelved", "gone", "offline", "closed"], shut = (v) => v === "closed" || v === "offline";
-  function row(s, pid) {
+  function row(s, pid, arc) {
     const [lb, col, zh] = s.state === "closed" ? ["CLOSED", "#6b7a8f", "已關閉，對話紀錄還在"] : SP[s.state] || [s.state, "#888", s.state];
+    if (arc) return `<div class="r arc"><span class="st" style="color:${col};border-color:${col}">${esc(lb)}</span><span class="nm">${esc(s.name)} ${window.modelChip ? modelChip(s.model) : ""}</span><span class="h">${esc(s.host)}${s.since ? " · " + ago(s.since) : ""}</span><i></i>${arcBtn(s, true)}`
+      + (s.tok && s.tok[2] ? `<span class="dt">今天 ${tk(s.tok[0])}　7 天 ${tk(s.tok[1])}　30 天 ${tk(s.tok[2])} token</span>` : "") + "</div>";
     return `<div class="r${shut(s.state) ? " shut" : ""}"><span class="st" style="color:${col};border-color:${col}" title="${esc(zh)}">${esc(lb)}</span><span class="nm"${shut(s.state) || !window.CHAT ? "" : ` data-chat="${esc(s.id)}" title="打開它的對話"`}>${esc(s.name)} ${window.modelChip ? modelChip(s.model) : ""}</span>`
-      + `<span class="h">${esc(s.host)}${s.since ? " · " + ago(s.since) : ""}</span><select data-s="${esc(s.id)}" data-h="${esc(s.host)}" data-n="${esc(s.name)}" aria-label="歸到哪個專案"><option value="${esc(pid)}">歸到…</option>${P.items.filter((x) => x.id !== pid).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}${pid ? '<option value="-">未分類</option>' : ""}</select>${shut(s.state) ? "" : `<button type="button" class="sdel" data-del="${esc(s.id)}" aria-label="刪除這個 session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`}`
+      + `<span class="h">${esc(s.host)}${s.since ? " · " + ago(s.since) : ""}</span><select data-s="${esc(s.id)}" data-h="${esc(s.host)}" data-n="${esc(s.name)}" aria-label="歸到哪個專案"><option value="${esc(pid)}">歸到…</option>${P.items.filter((x) => x.id !== pid).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}${pid ? '<option value="-">未分類</option>' : ""}</select>${arcBtn(s, s.archived)}${shut(s.state) ? "" : `<button type="button" class="sdel" data-del="${esc(s.id)}" aria-label="刪除這個 session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`}`
       + (s.tok && s.tok[2] ? `<span class="dt">今天 ${tk(s.tok[0])}　7 天 ${tk(s.tok[1])}　30 天 ${tk(s.tok[2])} token</span>` : "")
       + (isAsk(s) ? `<div class="ask" data-q="${esc(s.id)}">${askHtml(s)}</div>` : s.state === "shelved" ? `<span class="dt">${esc(s.detail)} <button type="button" data-more="${esc(s.id)}">回覆</button></span>`
         : s.detail ? `<span class="dt" title="${esc(s.detail)}">${esc(window.plainLine ? plainLine(s.detail) : s.detail)}</span>` : "") + "</div>";
@@ -282,6 +291,7 @@
       + (x.burn && x.burn.month[0] ? `<div class="bs" title="含重讀的對話歷史；佔比照 API 價換算，Qwen、Mistral 不算">${[["今天", "day"], ["7 天", "week"], ["30 天", "month"]].map(([t, k]) => `<div><b>${tk(x.burn[k][0])}</b> <span>token，${t}，佔 Claude 用量 ${x.burn[k][1]}%</span></div>`).join("")}</div>` : "")
       + tkHtml(x)
       + `<h3>Session（${ss.length}）${window.NEWS ? `<button type="button" class="padd" data-new="${esc(x.id || "")}" aria-label="在這個專案開新的 session"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>新增</button>` : ""}</h3>${ss.map((s) => row(s, x.id)).join("") || '<div class="na">沒有 session</div>'}${x.old ? `<div class="na">另外 ${x.old.n} 個以前的 session：7 天 ${tk(x.old.tok[1])}、30 天 ${tk(x.old.tok[2])} token</div>` : ""}`
+      + (x.archived && x.archived.length ? `<button type="button" class="arcT bare" data-arct aria-expanded="${arcOpen.has(cur)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>已封存（${x.archived.length}）</button>${arcOpen.has(cur) ? x.archived.map((s) => row(s, x.id, true)).join("") : ""}` : "")
       + `<h3>Git worktree（${x.worktrees.length}）</h3>${x.worktrees.map((w) => `<div class="r"><span class="h">${esc(w.host)}</span><span class="nm">${esc(w.name)}<br><span class="h">${esc(w.branch)} → ${esc(w.base)}，${w.ahead} 個 commit 沒合併${w.dirty ? `，${w.dirty} 個檔案沒 commit` : ""}</span></span><span class="h">${w.files} 個檔案 <span class="wadd">+${w.add}</span> <span class="wdel">−${w.del}</span></span><button type="button" data-w="${esc(w.path)}">看改動</button></div>`).join("") || '<div class="na">沒有 worktree</div>'}`
       + (x.id ? `<h3>摘要</h3><div class="sm">${esc(x.summary || "還沒有摘要")}${x.note ? "\n\n你的補充：" + esc(x.note) : ""}</div>` : '<div class="na">JARVIS 還看不出這些屬於哪個專案。用「歸到…」指定，之後就會記住。</div>');
     $q(".pmn").dataset.p = cur; $q(".pmn").scrollTop = top;
@@ -302,6 +312,12 @@
       const tk = e.target.closest("[data-tk]"); if (tk) { tkAct(w, tk); return; }
       if (b && b.dataset.new !== undefined) { NEWS.open({ project: b.dataset.new }); return; }   // 直接在這個專案開新的 session
       if (b && b.dataset.del) { const s = find(b.dataset.del); if (s && window.sessRemove) sessRemove(s, b).then((r) => { if (r !== null) { load(); if (typeof loadSess === "function") loadSess(); } }); return; }
+      if (b && b.dataset.arc) {   // 封存／復原
+        if (b.disabled || !window.sessArchive) return; b.disabled = true;
+        sessArchive(b.dataset.arc, !("res" in b.dataset)).then((err) => { if (err) note(("res" in b.dataset ? "復原失敗：" : "封存失敗：") + err); load(); if (typeof loadSess === "function") loadSess(); });
+        return;
+      }
+      if (b && "arct" in b.dataset) { arcOpen.has(w.cur) ? arcOpen.delete(w.cur) : arcOpen.add(w.cur); detail(w); return; }
       if (b && b.dataset.more) { more.add(b.dataset.more); detail(w); return; }
       if (b && q) {
         const d = A[id] && A[id].d;

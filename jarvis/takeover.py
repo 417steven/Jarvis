@@ -148,7 +148,8 @@ def clean(roles, models: set[str]) -> tuple[list[dict], list[str]]:
 async def _models(host: str) -> list[dict]:
     from . import sessions
 
-    return [{"id": v, "name": k} for k, v in (await sessions.model_choices(host)).items()]
+    ver = sessions.claude_versions()
+    return [{"id": v, "name": f"{k} {ver[v]}" if v in ver else k} for k, v in (await sessions.model_choices(host)).items()]
 
 
 async def _ask_model(text: str) -> dict:
@@ -266,7 +267,7 @@ async def _wait_board(sid: str, secs: float = 25) -> bool:
 
     end = time.time() + secs
     while time.time() < end:
-        if any(b["id"] == sid for b in session_alerts.board()):
+        if any(b["id"] == sid for b in session_alerts.board(None)):
             return True
         session_alerts.poke()
         await asyncio.sleep(2)
@@ -565,7 +566,7 @@ async def status(pid: str) -> dict:
 
     t = _load()
     p = t["projects"].get(pid) or {"state": "off", "roles": []}
-    board = {b["id"]: b for b in session_alerts.board()}
+    board = {b["id"]: b for b in session_alerts.board(None)}
     roles = [{k: r[k] for k in ("key", "role", "job", "paths", "model", "sid", "name", "status", "detail")}
              | {"waiting": len(r["inbox"]), "live": (board.get(r["sid"]) or {}).get("state", "" if not r["sid"] else "closed")} for r in p.get("roles", [])]
     found = _found.get(pid, (0, None))[1]  # None＝還沒查過（打開開關才查）

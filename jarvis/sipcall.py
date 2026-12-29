@@ -298,7 +298,10 @@ class _Phone:
             ev = await self.ctrl.events.get()
             t = ev.get("type", "")
             if t != "CALL_RTCP":
-                log.info("sip event %s %s %s", t, ev.get("peeruri", ""), ev.get("param", ""))
+                # 「註冊成功」每兩分鐘一次：只記第一次，中間有別的事件才再記，其餘降成 debug
+                again = t == "REGISTER_OK" and getattr(self, "_last_ev", "") == "REGISTER_OK"
+                (log.debug if again else log.info)("sip event %s %s %s", t, ev.get("peeruri", ""), ev.get("param", ""))
+                self._last_ev = t
             if t == "REGISTER_OK":
                 if not self.ready.is_set():
                     log.info("sip: 已登入 %s，可以撥出和接聽", settings.sip_user)
@@ -333,7 +336,7 @@ async def serve() -> None:
 # ---------- 固定會說的短句：合成一次存檔，之後每通電話直接播 ----------
 _PHRASES = {
     "ack0": ("Let me check, sir.", "我看一下。"), "ack1": ("On it, sir.", "馬上好。"), "yes": ("Very good, sir.", "好的，老闆。"),
-    "hello": ("Yes, sir?", "在，老闆。"), "again": ("Sorry sir, yes or no?", "抱歉，要還是不要？"),
+    "hello": ("Yes, sir?", "在，老闆。"), "again": ("Sorry sir, I didn't catch that.", "抱歉，我沒聽清楚。"),
     "there": ("Are you still there, sir?", "老闆，還在嗎？"), "bye": ("Very good, sir. Goodbye.", "好的，老闆，先掛了。"),
     "lost": ("I can't hear you, sir. I'll hang up for now.", "沒聽到您的聲音，我先掛了，老闆。"),
     "rbk": ("Rebekah here, sir.", "我是 Rebekah，請說。"), "jvs": ("Jarvis here, sir.", "我是 Jarvis，請說。"),
@@ -620,7 +623,7 @@ class Call:
         frame = int(sr * 0.02) * 2 * ch  # 20ms
         noise, speech, quiet, buf = 200.0, False, 0.0, bytearray()
         early: asyncio.Task | None = None  # 停 0.4 秒就先辨識；真的講完了就直接用，又接著講就不算
-        t0 = time.monotonic()
+        t0 = t_in = time.monotonic()
         while not self.closed.is_set():
             if time.monotonic() - getattr(self, "_quiet_at", 0) > 80:  # 靜音檔快播完了，重放
                 await self._quiet()
@@ -668,10 +671,17 @@ class Call:
         if not early:
             text = (await localvoice.stt(_mono(buf, ch), sr)).strip()
         log.info("sip: 辨識 %.1f 秒 → %s", time.monotonic() - t0, text[:40])
+        if _NOISE_WORD.fullmatch(text):  # 雜音：不算主人講話，也不算一次沒回應，接著聽
+            log.info("sip: 當成雜音，不理")
+            left = timeout - (time.monotonic() - t_in)
+            return await self.listen(left) if left > 1 and not self.closed.is_set() else ""
         if text:
             self.lines.append(f"主人：{text}")
         return text
 
+
+# SenseVoice 把雜音、咳嗽聽成一兩個日文假名（2026-12-28 通話中的「て。」「う。」被當成主人講話，還回了話）。主人只講中文和英文
+_NOISE_WORD = re.compile(r"[\s。、，,.!?！？…~〜]*[\u3041-\u3096\u30a1-\u30fa][\u3041-\u3096\u30a1-\u30faー]{0,2}[\s。、，,.!?！？…~〜]*")
 
 # 句尾是這些：多半只是在想下一句（2026-12-21 主人：講到一半停一下就被當成講完，回答蓋在他的話上）
 _UNFIN = re.compile(r"(?:那個|然後|就是|還有|因為|所以|如果|或是|或者|以及|而且|但是|可是|跟|和|把|以|在|嗯|呃|"
@@ -739,7 +749,7 @@ async def _settle(c: Call, filler: asyncio.Task) -> None:
 
 async def _wait_brain(c: Call, job: asyncio.Task, filler: asyncio.Task, sp: _Speaker) -> str:
     """等大腦回答；中間跳出要主人確認的卡片（例如改行事曆）就在電話上問，聽主人回答再按。"""
-    from .approvals import broker
+    from .approvals import SAID, broker
 
     seen = set(broker.spoken)
     c._resume, c._g = False, None
@@ -776,10 +786,10 @@ async def _wait_brain(c: Call, job: asyncio.Task, filler: asyncio.Task, sp: _Spe
                 heard = await c.listen(15)
                 if not heard:
                     continue
-                opt, alive = broker.resolve_spoken(rid, heard)
+                opt, alive = await broker.hear(rid, heard)
                 if opt or not alive:
                     log.info("sip: 電話上回答卡片 → %s", opt)
-                    if opt:  # 先應一聲，主人才知道有聽到；結果等一下再講
+                    if opt and opt != SAID:  # 先應一聲，主人才知道有聽到；結果等一下再講（他講的是別的話：大腦會直接回他）
                         await c.say(pre=await _phrase("yes"))
                     break
             # 三次都聽不出來：卡片留著，主人可以在介面或 Telegram 按

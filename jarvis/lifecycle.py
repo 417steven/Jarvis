@@ -23,6 +23,7 @@ HEARTBEAT_EVERY = 30
 STALE_AFTER = 120
 
 ME = {"host": socket.gethostname(), "pid": os.getpid()}
+stopping = False  # 收到關閉的訊號之後是 True：這之後子程序跟著被關掉是預期中的事，不用記成錯誤
 
 
 class AlreadyRunning(RuntimeError):

@@ -34,6 +34,17 @@ _JOIN = re.compile(r"^.{18,}(?=\s(?:and|or|but|that|which|because|with|from|for|
 AHEAD = 3  # 預先合成前幾段
 
 
+def _cut160(s: str) -> list[str]:
+    """太長的句子切成 160 字以內：切在空白上，不把英文單字切成兩半（以前照字數硬切，半個字會被逐字母念）。介面的 cut160 是同一套。"""
+    out = []
+    while len(s) > 160:
+        i = s.rfind(" ", 0, 161)
+        n = i if i > 96 else 160
+        out.append(s[:n])
+        s = s[n:].lstrip()
+    return out + [s] if s else out
+
+
 def chunks(text: str, done: bool = True) -> list[str]:
     """整則回覆切成要念的段落。done=False：文字還在寫，最後一段可能還會變。"""
     raw, buf = [], ""
@@ -52,7 +63,7 @@ def chunks(text: str, done: bool = True) -> list[str]:
             sents[-1] += (" " if _en(p) else "") + p
         else:
             sents.append(p)
-    sents = [s[i:i + 160] for s in sents for i in range(0, len(s), 160)]
+    sents = [c for s in sents for c in _cut160(s)]
 
     out: list[str] = []
     prev = 0

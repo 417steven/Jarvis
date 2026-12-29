@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 import os
+import shutil
 import re
 import time
 import shlex
@@ -23,6 +25,37 @@ from .config import settings
 
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 CLAUDE = '"$HOME/.local/bin/claude"'
+
+# 一個 Claude 帳號一個設定資料夾（主人 2026-12-27：同一台的 session 要能用不同帳號）。
+# ""＝預設的 ~/.claude；其他在 ~/.claude-acct/<名稱>，對話紀錄、skill、設定都連回 ~/.claude，
+# 只有登入和 session 清單是自己的（claudelogin.add 建的）。
+ACCT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
+ACCT: dict[str, str] = {}  # session id → 帳號名稱（清單掃到的；用預設帳號的不記）
+
+
+def acct_dir(acct: str) -> str:
+    if not ACCT_RE.match(acct or ""):
+        raise SessionError("帳號名稱格式不對")
+    return f'"$HOME/.claude-acct/{acct}"'
+
+
+def acct_env(acct: str) -> str:
+    """腳本開頭用：接下來的 claude 指令用哪個帳號（預設帳號＝空字串）。"""
+    return f"export CLAUDE_CONFIG_DIR={acct_dir(acct)}\n" if acct else ""
+
+
+def acct_of(sid: str) -> str:
+    """這個 session 用哪個帳號：完整 id，或 claude 印的前 8 碼。"""
+    sid = str(sid or "")
+    if sid in ACCT:
+        return ACCT[sid]
+    return next((v for k, v in ACCT.items() if k.startswith(sid)), "") if len(sid) >= 8 else ""
+
+
+def attach_cmd(sid: str, job: str) -> str:
+    """接上背景 session 的指令（給 tmux 跑的那一串）：要用開它的那個帳號資料夾才找得到。"""
+    a = acct_of(sid)
+    return (f"env CLAUDE_CONFIG_DIR={acct_dir(a)}" if a else "env -u CLAUDE_CONFIG_DIR") + f" {CLAUDE} attach {shlex.quote(job)}"
 
 
 def ssh_opts() -> list[str]:
@@ -77,13 +110,40 @@ def _check_name(name: str) -> str:
     return name
 
 
+# JARVIS 是 systemd 的服務時，重啟會把服務底下所有程式一起砍掉（KillMode=control-group）。Claude Code 的背景 daemon 是第一個用到它的
+# claude 指令順手開的、tmux 的 server 也是第一個 tmux 指令開的，所以它們和裡面所有 session 都算 JARVIS 的子程式，每次重啟都被砍：
+# 2026-12-26 主人按「現在重啟」，正在做事的背景 session 當場不見，面板顯示 failed。
+# 會用到 claude 或 tmux 的本機指令改成另開一個 scope 跑（systemd-run --user --scope），開出來的 daemon 就不在 JARVIS 的服務底下。
+_scope: list[str] | None = None
+log = logging.getLogger(__name__)
+
+
+async def _scope_cmd() -> list[str]:
+    global _scope
+    if _scope is None:
+        _scope = []
+        if os.environ.get("INVOCATION_ID") and shutil.which("systemd-run"):  # 不是 systemd 開的（手動跑、Mac）就不用
+            how = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--"]
+            try:
+                p = await asyncio.create_subprocess_exec(*how, "true", stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+                if await asyncio.wait_for(p.wait(), 10) == 0:
+                    _scope = how
+            except (OSError, asyncio.TimeoutError):
+                pass
+            log.info("本機的 Claude／tmux 指令%s", "另開 scope 跑：重啟 JARVIS 不會砍到背景 session" if _scope else "沒辦法另開 scope（systemd-run 不能用）：重啟 JARVIS 會連背景 session 一起關掉")
+    return _scope
+
+
 async def run(host: str, script: str, timeout: float = 30) -> tuple[int, str, str]:
     """在主機上跑一段 bash 腳本（local = Jarvis 所在的機器）。"""
     _check_host(host)
     if host in settings.windows_hosts:
         raise SessionError(f"{host} 是 Windows 主機，不支援這個操作（沒有 bash／tmux；開 session 只能用 background，"
                            "對 session 下指令用 send_to_claude_session）")
-    cmd = ["bash", "-s"] if host == "local" else ["ssh", *ssh_opts(), host, "bash -s"]
+    if host == "local":
+        cmd = [*(await _scope_cmd() if CLAUDE in script or "tmux " in script else []), "bash", "-s"]
+    else:
+        cmd = ["ssh", *ssh_opts(), host, "bash -s"]
     # Jarvis 的大腦用自己的 CLAUDE_CONFIG_DIR；在本機操作主人的 Claude session 時要拿掉，才會看到主人的
     env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     proc = await asyncio.create_subprocess_exec(
@@ -108,6 +168,11 @@ echo '##TMUX'
 tmux ls -F '#{{session_name}}\t#{{session_created}}\t#{{session_attached}}' 2>/dev/null
 echo '##AGENTS'
 {CLAUDE} agents --json --all 2>/dev/null
+for d in "$HOME"/.claude-acct/*/; do
+  [ -d "$d" ] || continue
+  echo "##AGENTS@$(basename "$d")"
+  CLAUDE_CONFIG_DIR="${{d%/}}" {CLAUDE} agents --json --all 2>/dev/null
+done
 echo '##PROCS'
 ps -u "$USER" -o pid=,etimes=,pcpu=,rss=,args= 2>/dev/null
 """
@@ -121,7 +186,7 @@ def _sections(out: str) -> dict[str, str]:
     parts: dict[str, list[str]] = {}
     cur = None
     for line in out.splitlines():
-        if line.startswith("##") and line[2:] in {"TMUX", "AGENTS", "PROCS"}:
+        if line.startswith("##") and (line[2:] in {"TMUX", "AGENTS", "PROCS"} or line.startswith("##AGENTS@")):
             cur = line[2:]
             parts[cur] = []
         elif cur:
@@ -160,10 +225,21 @@ async def snapshot(host: str) -> Snapshot:
             )
     pids = {p["pid"]: p for p in procs}
 
-    try:
-        agents = json.loads(sec.get("AGENTS") or "[]")
-    except json.JSONDecodeError:
-        agents = []
+    agents = []
+    for k, v in sec.items():
+        if k != "AGENTS" and not k.startswith("AGENTS@"):
+            continue
+        try:
+            got = json.loads(v or "[]")
+        except json.JSONDecodeError:
+            got = []
+        ac = k.partition("@")[2]
+        for a in got if isinstance(got, list) else []:
+            if ac and ACCT_RE.match(ac) and isinstance(a, dict):
+                a["acct"] = ac
+                if key := str(a.get("sessionId") or a.get("id") or ""):
+                    ACCT[key] = ac
+            agents.append(a)
     own = str(settings.data_dir)
     recent = (time.time() - 7 * 86400) * 1000
     for a in agents:
@@ -318,7 +394,7 @@ async def claude_logs(host: str, session_id: str) -> str:
         except win_host.WinError as e:
             raise SessionError(str(e)) from None
     _check_name(session_id)
-    h, out = await _on_owning_host(host, f"{CLAUDE} logs {shlex.quote(session_id)} 2>&1")
+    h, out = await _on_owning_host(host, acct_env(acct_of(session_id)) + f"{CLAUDE} logs {shlex.quote(session_id)} 2>&1")
     head = f"[在 {h}]"
     try:  # 它停在批准視窗時，把它在等什麼放在最前面
         from . import live
@@ -355,7 +431,14 @@ async def tail_file(host: str, path: str, lines: int = 80) -> str:
 # ---------- 會改變狀態的操作（tools.py 先取得核准） ----------
 
 
+WORK = "jarvis-work"  # 沒有現成專案資料夾的新任務放 ~/jarvis-work/名稱。主人在那台信任 ~/jarvis-work 一次，底下的都算信任過
+_WORK_DIR = re.compile(rf"(?:~|/home/[\w.-]+)/{WORK}/\w[\w.-]{{0,59}}")
+
+
 def _cd(cwd: str) -> str:
+    if _WORK_DIR.fullmatch(cwd) and ".." not in cwd:  # 工作區：沒有就建
+        d = '"$HOME"' + cwd[1:] if cwd.startswith("~") else shlex.quote(cwd)
+        return f"mkdir -p {d} && cd {d} || exit 3"
     if not cwd.startswith("/") or ".." in cwd.split("/"):
         raise SessionError("cwd 必須是絕對路徑")
     return f"cd {shlex.quote(cwd)} || exit 3"
@@ -370,6 +453,26 @@ def session_models() -> dict[str, str]:
 
 
 CLAUDE_MODELS = {"opus": "Opus", "sonnet": "Sonnet", "haiku": "Haiku", "fable": "Fable"}
+_latest = {"opus": (5, 6), "sonnet": (5, 6), "haiku": (5, 5), "fable": (5, 2)}  # 每一家現在最新的版本；看到更新的會自己往上調（note_model）
+_VER_RE = re.compile(r"(opus|sonnet|haiku|fable)[\s-]*(\d+)(?:[.\s-](\d{1,2})(?!\d))?", re.I)
+
+
+def note_model(text: str) -> None:
+    """看到一個模型名稱（claude-sonnet-5-6、Sonnet 5.6…）：版本比記得的新就記下來。"""
+    m = _VER_RE.search(str(text or ""))
+    if m:
+        v = (int(m[2]), int(m[3] or 0))
+        if v[0] < 50 and v > _latest[m[1].lower()]:  # 舊式名稱後面接的是日期，不是版本
+            _latest[m[1].lower()] = v
+
+
+def claude_versions() -> dict[str, str]:
+    """介面上顯示模型要帶版本（主人 2026-12-26：「Sonnet 5.6」不是「Sonnet」）：{"sonnet": "5.6", …}。"""
+    return {k: f"{a}.{b}" if b else str(a) for k, (a, b) in _latest.items()}
+
+
+for _m in (settings.claude_model, settings.speech_model):
+    note_model(_m)
 _lab: dict[str, tuple[float, bool]] = {}  # 主機 → (查的時間, 能不能用閘道的模型)
 
 
@@ -425,10 +528,15 @@ def _no_key(host: str) -> SessionError:
                         f"{settings.data_dir.parent}/scripts/lab_key.py {settings.shared_home_hosts[0] if host in settings.shared_home_hosts else host}")
 
 
-async def start_claude_bg(host: str, cwd: str, prompt: str, name: str, worktree: bool = False, model: str = "", effort: str = "") -> str:
-    """在主機上開一個背景 Claude Code session（claude --bg）。prompt 空的＝先開著待命。worktree：一開始就在 .claude/worktrees/<name> 裡工作。"""
+async def start_claude_bg(host: str, cwd: str, prompt: str, name: str, worktree: bool = False, model: str = "", effort: str = "", acct: str = "") -> str:
+    """在主機上開一個背景 Claude Code session（claude --bg）。prompt 空的＝先開著待命。worktree：一開始就在 .claude/worktrees/<name> 裡工作。
+
+    acct：用哪個帳號資料夾（空的＝預設）。開了之後它就一直用那個帳號。
+    """
     _check_name(name)
     pre, flags = _model(host, model)
+    if acct and host in settings.windows_hosts:
+        raise SessionError(f"{host} 是 Windows 主機，還不能選帳號：只能用那台預設登入的帳號")
     if host in settings.windows_hosts:
         from . import win_host
 
@@ -438,7 +546,7 @@ async def start_claude_bg(host: str, cwd: str, prompt: str, name: str, worktree:
             raise SessionError(str(e)) from None
         mark_delegated(host, name)
         return out
-    script = f"{pre}{_cd(cwd)}\n{CLAUDE} --bg {flags}{_effort(effort)}{ponytail.flags()}{f'--worktree {shlex.quote(name)} ' if worktree else ''}-n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
+    script = f"{acct_env(acct)}{pre}{_cd(cwd)}\n{CLAUDE} --bg {flags}{_effort(effort)}{ponytail.flags()}{f'--worktree {shlex.quote(name)} ' if worktree else ''}-n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
     code, out, err = await run(host, script, timeout=60)
     if pre and code == 9:
         raise _no_key(host)
@@ -461,10 +569,11 @@ jv_screen() {
   else echo '##BLANK'; fi
 }
 """
-TRUST_NOTE = "Claude 停在「要不要信任這個資料夾」的畫面，要主人自己決定：在 {host} 執行 tmux attach -t {name}，選 Yes"
+TRUST_NOTE = ("Claude 停在「要不要信任這個資料夾」的畫面，要主人自己決定：呼叫 answer_session_prompt（host={host}、session={name}）跳卡片問他，"
+              "他同意才會按；或他自己在 {host} 執行 tmux attach -t {name}，選 Yes")
 
 
-async def start_claude_tmux(host: str, cwd: str, name: str, prompt: str = "", cloud: bool = False, model: str = "") -> str:
+async def start_claude_tmux(host: str, cwd: str, name: str, prompt: str = "", cloud: bool = False, model: str = "", acct: str = "") -> str:
     """在 tmux 裡開互動式 Claude Code；cloud=True 時改成開一個雲端 session 並接上。"""
     _check_name(name)
     if host in settings.windows_hosts:
@@ -476,10 +585,12 @@ async def start_claude_tmux(host: str, cwd: str, name: str, prompt: str = "", cl
         inner = f"{CLAUDE} --cloud {shlex.quote(prompt or name)} -n {shlex.quote(name)}"
     else:
         inner = f"{CLAUDE} {flags}{ponytail.flags()}-n {shlex.quote(name)}" + (f" {shlex.quote(prompt)}" if prompt else "")
+    if acct:  # tmux 的環境是 tmux 伺服器的，不是這段腳本的：帳號要寫在它跑的那一串指令裡
+        inner = f"CLAUDE_CONFIG_DIR={acct_dir(acct)} {inner}"
     script = (
         f"{pre}{_cd(cwd)}\n"
         f"tmux has-session -t {shlex.quote('=' + name)} 2>/dev/null && {{ echo 'tmux session 已存在' >&2; exit 4; }}\n"
-        f"tmux new-session -d -s {shlex.quote(name)} -x 160 -y 45 -c {shlex.quote(cwd)} {shlex.quote(inner)} \\; set-option remain-on-exit on || exit 5\n"
+        f"tmux new-session -d -s {shlex.quote(name)} -x 160 -y 45 -c \"$PWD\" {shlex.quote(inner)} \\; set-option remain-on-exit on || exit 5\n"
         # tmux 說開好了不代表 Claude 有起來：看到畫面、而且撐過 3 秒才算
         + SCREEN_SH + f"t={shlex.quote('=' + name + ':')}\n" + r"""
 ok=0; m=0
@@ -561,7 +672,7 @@ async def claude_stop(host: str, session_id: str) -> str:
         except win_host.WinError as e:
             raise SessionError(str(e)) from None
     _check_name(session_id)
-    h, out = await _on_owning_host(host, f"{CLAUDE} stop {shlex.quote(session_id)} 2>&1")
+    h, out = await _on_owning_host(host, acct_env(acct_of(session_id)) + f"{CLAUDE} stop {shlex.quote(session_id)} 2>&1")
     return f"{h}：{out.strip() or '已停止'}"
 
 
@@ -607,7 +718,7 @@ async def remove_session(host: str, sid: str, background: bool) -> str:
         first = ""
         for h in [host] + [x for x in linux if x != host]:  # 家目錄共用：不一定是在顯示的那台開的
             try:
-                code, out, err = await run(h, f"{CLAUDE} rm {short} 2>&1", timeout=60)
+                code, out, err = await run(h, acct_env(acct_of(sid)) + f"{CLAUDE} rm {short} 2>&1", timeout=60)
             except SessionError as e:
                 first = first or f"{h}：{e}"
                 continue

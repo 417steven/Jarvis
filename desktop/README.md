@@ -50,6 +50,25 @@ JARVIS 啟動時 log 會印出 `介面也開在 http://100.96.x.x:8787/ui`，這
 - 關掉視窗 → 背景的 ssh（SSH 模式）一起結束
 - 連不上時會直接說原因：NetBird 沒連、JARVIS 沒在跑、token 不對、（SSH 模式）沒用金鑰
 
+## YouTube（Windows）
+齒輪選單的「YouTube」：第一次按「登入」用 Premium 帳號登入 Google，之後貼影片或播放清單的連結就能播。
+帳號密碼直接打在 Google 的網頁，JARVIS 不讀也不存；登入狀態留在這台電腦的瀏覽器資料夾（`%APPDATA%\pywebview`）。
+
+## 讓 JARVIS 操控這台電腦（Windows，原本的 JARVIS Control）
+齒輪選單的「操控這台電腦」按一下開始、再按一下停止；關掉 JARVIS 也會停，重開之後預設是關的。
+操控時切到別的視窗，JARVIS 的圓環會縮到右下角：按住外圈說話、拖曳移動、點兩下叫出主視窗，滑鼠移到中心按「停止操控」。
+第一次用要先執行一次 `install_home_helper.bat`（裝 playwright、pyautogui、pillow）。
+
 ## 也可以用在 macOS / Linux
 一樣 `pip install pywebview` 後執行 `jarvis_desktop.py`；設定存在 `~/Library/Application Support/JarvisDesktop/`
 或 `~/.config/JarvisDesktop/`。
+
+### macOS 包成 .app 之後：相機和麥克風（手勢控制、語音）
+系統只認 .app 自己的 `Info.plist` 裡有沒有相機／麥克風的用途說明。沒有說明時 app 照常能用，只是手勢和語音開不起來。
+`bash build_mac.sh` 會打包、加說明、重新簽名、放到桌面（原本的 app 改名留著）。自己打包的話，包好之後在終端機貼這一行（每次重新打包都要再貼一次）：
+
+```
+A=~/Desktop/jarvis_desktop.app; plutil -replace NSCameraUsageDescription -string "JARVIS 的手勢控制要用相機" "$A/Contents/Info.plist" && plutil -replace NSMicrophoneUsageDescription -string "JARVIS 的語音要用麥克風" "$A/Contents/Info.plist" && codesign --force --deep --sign - "$A" && echo 好了
+```
+
+用 PyInstaller 的 .spec 打包的話，也可以直接寫在 `BUNDLE(..., info_plist={...})` 裡，就不用每次貼。

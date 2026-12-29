@@ -214,7 +214,8 @@ async def can_use(tool: str, args: dict, ctx) -> PermissionResultAllow | Permiss
 
     detail = json.dumps(args, ensure_ascii=False, indent=1)
     q = f"要讓 Jarvis 用外部工具嗎？\n{m.group(1)} → {name}\n\n{detail[:1500]}" + ("\n…（內容太長，只顯示前面）" if len(detail) > 1500 else "")
-    if await broker.confirm(q, spoken=f"Should I run {name.replace('_', ' ')} on {m.group(1).replace('-', ' ')}?"):
+    if await broker.confirm(q, spoken=f"Should I run {name.replace('_', ' ')} on {m.group(1).replace('-', ' ')}?",
+                            kind=f"mcp:{m.group(1)}:{name}", label=f"外部工具 {m.group(1)} → {name}", loose=True):  # 跟設定檔的 "auto" 一樣：一個工具同意一次
         return PermissionResultAllow()
     return PermissionResultDeny(message="主人沒有同意執行這個外部工具。不要重試，先告訴主人。")
 

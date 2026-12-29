@@ -40,12 +40,14 @@ SECRET = [(re.compile(p, re.I), what) for p, what in (
 )]
 
 # ---------- 這一回合的狀態（大腦一次只跑一個回合）----------
-_turn = {"owner": False, "external": False, "voice": False, "used": []}  # used：這回合用到的 skill（時間分佈那一框要顯示）
+_turn = {"owner": False, "external": False, "read": False, "voice": False, "used": []}  # used：這回合用到的 skill（時間分佈那一框要顯示）
 _bg: set[asyncio.Task] = set()
 
 
-def begin_turn(role: str, external: bool = False) -> None:
-    _turn.update(owner=role in ("user", "voice"), external=external, voice=role == "voice", used=[])
+def begin_turn(role: str, external: bool = False, read: bool = False) -> None:
+    """read：這一輪一開始就帶著外面的內容（主人附的檔案）。跟 external 不一樣的地方：session 的回報摘要幾乎每一輪都有，
+    算 external、不算 read；read 是給「同一類不用再問」用的（approvals._trusted_turn）。"""
+    _turn.update(owner=role in ("user", "voice"), external=external, read=read, voice=role == "voice", used=[])
 
 
 def turn_used() -> list[str]:
@@ -56,6 +58,7 @@ def turn_used() -> list[str]:
 def note_external() -> None:
     """這回合讀了外人寫的內容（網頁、信件、程式輸出…）。"""
     _turn["external"] = True
+    _turn["read"] = True
 
 
 # ---------- 檔案 ----------

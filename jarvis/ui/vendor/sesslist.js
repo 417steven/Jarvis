@@ -1,8 +1,16 @@
 /* Sessions 清單共用（桌面版、手機版）：按住一列上下拖曳排序（只在同一組 data-g 裡）、按 × 刪除。
    每一列要有 data-id；sessList(清單元素, {api, get, reload, alert}) */
+window.modelVers = window.modelVers || {};  // 每一家 Claude 模型現在的版本（伺服器給的：{sonnet: "5.6"…}），只寫「sonnet」的時候補上
+window.modelName = (m) => {  // 主人 2026-12-26：顯示模型一律帶版本（Sonnet 5.6，不是 Sonnet）
+  m = String(m || ""); if (!m) return "";
+  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m), up = (s) => s[0].toUpperCase() + s.slice(1);
+  if (c) return up(c[1]) + " " + c[2] + (c[3] ? "." + c[3] : "");
+  const f = /^(opus|sonnet|haiku|fable)$/i.exec(m.trim());
+  return f ? up(f[1].toLowerCase()) + (modelVers[f[1].toLowerCase()] ? " " + modelVers[f[1].toLowerCase()] : "") : up(m);
+};
 window.modelChip = (m) => {  // 每個 session 用的模型；綠色＝LiteLLM 閘道的模型，不吃 Claude 額度
   if (!m) return "";
-  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m), t = c ? c[1][0].toUpperCase() + c[1].slice(1) + " " + c[2] + (c[3] ? "." + c[3] : "") : m[0].toUpperCase() + m.slice(1);
+  const c = /^(?:claude-)?(opus|sonnet|haiku|fable)\b/i.test(m), t = modelName(m);
   const col = c ? "#b9a48c" : "#5fe3b0", e = (s) => s.replace(/[&<>"]/g, "");
   return `<span class="mdl" style="color:${col};border:1px solid ${col}66;border-radius:4px;padding:0 4px;font:600 11px var(--mono, monospace);white-space:nowrap" title="${e(m)}">${e(t)}</span>`;
 };
@@ -74,8 +82,16 @@ window.sessRemove = async (x, btn, api = "/api/sessions/board") => {
   if (!confirm(`刪除「${x.name}」（${x.host}）？\n${what}對話紀錄會保留，之後可以用 claude --resume 接回。${busy}`)) return null;
   if (btn) { btn.disabled = true; btn.textContent = "…"; }
   const err = await post({ action: "remove", id: x.id });
-  if (err && confirm(`刪不掉「${x.name}」：\n${err}\n\n要改成只從面板隱藏嗎？（它再次動起來時會自動出現）`)) await post({ action: "hide", id: x.id });
+  if (err && confirm(`刪不掉「${x.name}」：\n${err}\n\n要改成封存嗎？（從清單收起來，之後可以從「已封存」復原）`)) await post({ action: "hide", id: x.id });
   return !err;
+};
+// 封存（on=true）／復原一個 session：只是從 SESSIONS 和專案的清單收起來，session 本身不動。回傳錯誤訊息，成功是空字串
+window.sessArchive = async (id, on, api = "/api/sessions/board") => {
+  try {
+    const r = await fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: on ? "hide" : "restore", id }) });
+    if (r.ok) return "";
+    try { return (await r.json()).detail || "失敗"; } catch { return "失敗（" + r.status + "）"; }
+  } catch { return "連不上 JARVIS"; }
 };
 window.sessList = (box, o) => {
   const post = async (body) => {
@@ -86,6 +102,14 @@ window.sessList = (box, o) => {
   const S = rowDrag(box, { save: async (ids) => { const err = await post({ action: "reorder", ids }); if (err) o.alert("順序存不起來：" + err); }, reload: o.reload });
   S.auto = async () => { await post({ action: "reorder", ids: [] }); o.reload(); };
   box.addEventListener("click", async (e) => {
+    const arc = e.target.closest(".sarc");
+    if (arc) {   // 封存／復原
+      e.stopPropagation(); if (arc.disabled) return; arc.disabled = true;
+      const err = await sessArchive(arc.dataset.arc, !("res" in arc.dataset), o.api);
+      if (err) o.alert(("res" in arc.dataset ? "復原失敗：" : "封存失敗：") + err);
+      o.reload(); if (window.PRJ && PRJ.load) PRJ.load();
+      return;
+    }
     const btn = e.target.closest(".sdel"); if (!btn) return;
     e.stopPropagation();
     const id = btn.closest("[data-id]").dataset.id, x = o.get().find((i) => i.id === id); if (!x || btn.disabled) return;

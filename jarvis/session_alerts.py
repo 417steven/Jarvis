@@ -70,6 +70,8 @@ async def _read_models(cur: dict[str, dict]) -> None:
         _reading.update(ids)
         try:
             got = await live.models(host, list(ids))
+            for m in got.values():
+                sessions.note_model(m)
             for sid, stamp in ids.items():
                 _models[sid] = [stamp, got.get(sid) or (_models.get(sid) or [0, ""])[1]]
         except Exception as e:  # noqa: BLE001  連不到：下一輪再讀
@@ -262,7 +264,7 @@ def _prefs() -> dict:
     from .storage import read_json
 
     d = read_json(_prefs_file(), {}) or {}
-    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or []), "ignored": dict(d.get("ignored") or {}),
+    return {"order": list(d.get("order") or []), "hidden": list(d.get("hidden") or []), "hidden_at": dict(d.get("hidden_at") or {}), "ignored": dict(d.get("ignored") or {}),
             "rename": dict(d.get("rename") or {})}  # rename：主人改名時它正在忙，等它閒下來補做
 
 
@@ -347,21 +349,46 @@ def _tail(text: str, n: int = 240) -> str:
     return "…" + (t[m.end():].strip() if m else t)
 
 
+# 編號清單什麼時候算「要主人挑的選項」（其餘都當成報告的重點，不列成選項）：
+# 清單前面那一行在問要哪一個／怎麼處理、或寫明是方案／選項；或清單後面有一句在問要哪一個。
+_PICK = re.compile(r"哪[一幾]?[個種項樣條邊組點]|哪些|選哪|要選|請選|選一|挑一|擇一|二選一|\bwhich\b|\bchoose\b|\bpick\b|\bprefer\b|\beither\b", re.I)
+_HOW = re.compile(r"怎麼(?:處理|做|辦|修|改)|要怎麼|如何處理|how (?:should|would you|do you want)|what should", re.I)
+_INTRO = re.compile(r"[兩二三四五幾2-8]\s*[個種條](?:方案|選項|做法|選擇|方向)|(?:方案|選項|選擇)(?:如下|有)|可以選|請選|\boptions?\b|\bchoices?\b|\beither\b", re.I)
+_KEYS = re.compile(r"(?<![A-Za-z0-9.])(\d|[A-Ha-h])\s*(?:還是|或是|或者|或|or)\s*(\d|[A-Ha-h])(?![A-Za-z0-9.])", re.I)  # 「1 還是 2」「A 或 B」
+
+
 def _choices(text: str) -> list[str]:
-    """問題裡列出來的選項（1. 2. 3. 或 A. B.）：最後連續的那一組。看不出來就沒有。"""
-    out, last = [], None
-    for x in text[-2500:].split("\n"):
+    """問題裡要主人挑的選項（1. 2. 3. 或 A. B.）：最後連續的那一組，而且看得出是在問「要哪一個」。
+    只是把重點編號列出來的報告不算（主人 2026-12-27：session 回報的重點被當成選項）。看不出來就沒有：主人可以自己打字回。"""
+    tail = text[-2500:]
+    lines = tail.split("\n")
+    out, last, first, end = [], None, 0, 0
+    for i, x in enumerate(lines):
         m = re.match(r"\s{0,4}(?:[-*]\s+)?\**(?:選項|方案|Option)?\s*(\d|[A-Ha-h])\**[.)、：:．]\**\s+(\S.*)", x)
         if m:
             k = m[1].upper()
             if k in ("1", "A"):
-                out = []
+                out, first = [], i
             elif last is None or ord(k) != ord(last) + 1:
                 out, last = [], None
                 continue
             out.append(f"{k}. " + re.sub(r"[*`]", "", m[2]).strip()[:120])
-            last = k
-    return out if 2 <= len(out) <= 8 and re.search(r"[?？]", text[-2500:]) else []
+            last, end = k, i
+    if not 2 <= len(out) <= 8 or not re.search(r"[?？]", tail):
+        return []
+    if sum(1 for o in out if re.search(r"[?？]\s*$", o)) * 2 >= len(out):
+        return []  # 每一條自己就是問題：那是好幾個問題，不是選項
+
+    def clean(s: str) -> str:
+        return re.sub(r"[*`#>_]", "", s).strip()
+
+    head = next((clean(lines[j]) for j in range(first - 1, -1, -1) if lines[j].strip()), "")
+    if re.search(r"[?？]", head) and (_PICK.search(head) or _HOW.search(head)):
+        return out
+    if re.search(r"[：:]$", head) and _INTRO.search(head):
+        return out
+    asks = [q for q in re.split(r"(?<=[?？。.!！])|\n", clean("\n".join(lines[end + 1:]))) if re.search(r"[?？]", q)]  # 清單後面的問句
+    return out if any(_PICK.search(q) or _KEYS.search(q) for q in asks) else []
 
 
 async def ask(sid: str) -> dict:
@@ -428,7 +455,7 @@ async def answer(sid: str, action: str, text: str = "", index: int = -1, stamp: 
     else:
         if not text:
             raise live.LiveError("沒有內容")
-        r = await live.talk(host, sid, text, wait=12)
+        r = await live.talk(host, sid, text, wait=12, owner=True)
         res, said = r["reply"][-1500:] if r["done"] and r["reply"] else "送到了，它回答時會通知你", text
     _replied[sid] = time.time()
     live._notes.append(f"- 主人在面板上直接回答了 {host} 的 session「{name}」：{said[:300]}（已經送出，不用再送）")
@@ -436,8 +463,20 @@ async def answer(sid: str, action: str, text: str = "", index: int = -1, stamp: 
 
 
 def hide(sid: str) -> None:
+    """封存：從 SESSIONS 和專案的清單收起來（session 本身不動），正在工作、停著等他的也收。封存之後又有新的問題要問他，才會回到清單。"""
     d = _prefs()
-    _save_prefs({**d, "hidden": [*[x for x in d["hidden"] if x != sid], sid][-200:]})
+    hidden = [*[x for x in d["hidden"] if x != sid], sid][-500:]
+    _save_prefs({**d, "hidden": hidden, "hidden_at": {**{k: v for k, v in d["hidden_at"].items() if k in hidden}, sid: time.time() * 1000}})
+
+
+def restore(sid: str) -> None:
+    """把封存的 session 放回清單。"""
+    d = _prefs()
+    _save_prefs({**d, "hidden": [x for x in d["hidden"] if x != sid], "hidden_at": {k: v for k, v in d["hidden_at"].items() if k != sid}})
+
+
+def hidden_ids() -> set[str]:
+    return set(_prefs()["hidden"])
 
 
 async def remove(sid: str) -> str:
@@ -487,7 +526,8 @@ def down(host: str, stopped: bool = False) -> bool:
     return host in _ok and (time.time() - _ok[host] > 300 or stopped and not sessions.LATEST)
 
 
-def board() -> list[dict]:
+def board(archived: bool | None = False) -> list[dict]:
+    """面板上的 session。archived=True：改成回傳主人封存起來的那些（封存之後才問他的，照樣算在面板上，帶 archived）；None：兩種都要。"""
     now = time.time() * 1000
     followed = _followed()
     out = []
@@ -547,8 +587,12 @@ def board() -> list[dict]:
         x["tok"] = [b[p][0] for p in ("day", "week", "month")] if b else None
         if x["id"] in pref["rename"]:
             x["renaming"] = pref["rename"][x["id"]]["new"]  # 等它閒下來要改成的名稱
-    out = [x for x in out if not sessions.removed(x["id"], 60)
-           and (x["id"] not in hidden or x["state"] in ("working", "waiting", "asking", "stuck"))]
+    out = [x for x in out if not sessions.removed(x["id"], 60)]
+    for x in out:
+        if x["id"] in hidden:
+            x["archived"] = True
+    if archived is not None:  # 沒有記封存時間的（舊資料）：一直收著
+        out = [x for x in out if (x["id"] in hidden and not (x["state"] in ("waiting", "asking") and (x["since"] or 0) > pref["hidden_at"].get(x["id"], float("inf")))) == archived]
     for x in out:
         if x["state"] == "finished" and x["since"] and now - x["since"] > DONE_KEEP * 1000:
             x["state"] = "idle"
@@ -835,6 +879,12 @@ async def watch(deliver, interval: int = 30, min_turn: int = 120) -> None:
             _board_cur.update(cur)
             _spawn(_read_models(dict(cur)))
             _spawn(_apply_renames(dict(cur)))
+            from . import sesschat
+
+            sesschat.restore([e["a"] for e in cur.values()])  # 程式重開過的：主人選的 effort 排著補回去
+            for sid in sesschat.wanted():  # 排著要換的 model／effort：它能打字了（不是停在要選的視窗）就補做
+                if any(e["a"]["id"] == sid and e["status"] != "waiting" for e in cur.values()):
+                    _spawn(sesschat.apply_wanted(sid))
             await _note_stopped()
             whendone.scan(cur, {h for h, g in zip(hosts, results) if g is not None}, deliver)
             prev, first = cur, False

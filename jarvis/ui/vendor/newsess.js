@@ -35,6 +35,7 @@
     <label>專案 <i>選填</i><select name="project"></select></label><label>裝置 <i>必填</i><select name="host" required></select></label>
     <label class="w" id="nspNew" hidden>新專案的名稱<input name="new_project" maxlength="30"></label>
     <label>模型<select name="model"></select></label><label>Effort<select name="effort"></select></label>
+    <label class="w" id="nspAcct" hidden>帳號 <i>這台有不只一個 Claude 帳號：選這個 session 要用哪一個，開了之後不能換</i><select name="acct"></select></label>
     <label class="w">Session 名稱 <i>選填，空著按 Tab 讓 Jarvis 取</i><span class="nmr"><input name="name" maxlength="64" spellcheck="false"><button type="button" data-a="name">幫我取</button></span></label>
     <label class="w">任務 <i>選填，不填就先待命，之後再叫 Jarvis 傳給它</i><textarea name="task" rows="3" maxlength="8000"></textarea></label>
     <label class="w">資料夾 <i id="nspDirTip"></i><input name="cwd" list="nspDirs" spellcheck="false" maxlength="400"><datalist id="nspDirs"></datalist></label>
@@ -51,12 +52,17 @@
   const host = () => O && O.hosts.find((h) => h.id === f("host").value), proj = () => O && O.projects.find((p) => p.id === f("project").value);
   function fill() {  // 裝置或專案變了：更新能選的模型、資料夾
     const h = host(), p = proj(), m = f("model").value, e = f("effort").value;
-    f("model").innerHTML = opt("", "照那台的設定") + (h ? h.models : []).filter((x) => x.id).map((x) => opt(x.id, MN[x.id] || x.name)).join("");
+    f("model").innerHTML = opt("", "照那台的設定") + (h ? h.models : []).filter((x) => x.id).map((x) => opt(x.id, (MN[x.id] || x.name) + ((O.vers || {})[x.id] ? " " + O.vers[x.id] : ""))).join("");
     f("model").value = [...f("model").options].some((x) => x.value === m) ? m : "";
     const no = O.no_effort[f("model").value] || [];
     f("effort").innerHTML = opt("", "預設") + O.efforts.map((x) => opt(x, x + (no.includes(x) ? "（這個模型不支援）" : ""), no.includes(x))).join("");
     f("effort").value = no.includes(e) ? "" : e;
     $q("#nspNew").hidden = f("project").value !== "+";
+    // 帳號：那台另外加過帳號（session 視窗打 /login 加的）才有這一欄；還沒登入的不能選
+    const ac = (h && h.accts) || [], av = f("acct").value, mail = (m) => /[?&]demo\b/.test(location.search) ? String(m).replace(/^(.)[^@]*/, "$1***") : m;
+    $q("#nspAcct").hidden = ac.length < 2;
+    f("acct").innerHTML = ac.map((a) => opt(a.name, (a.name || "預設") + " · " + (a.in == null ? "查不到登入狀態" : a.in ? (a.email ? mail(a.email) : "已登入") + (a.plan ? "（" + a.plan + "）" : "") : "還沒登入"), a.in === false)).join("");
+    f("acct").value = ac.some((a) => a.name === av && a.in !== false) ? av : "";
     $q("#nspDirs").innerHTML = (h ? h.dirs : []).map((d) => `<option value="${esc(d)}">`).join("");
     const dir = (h && p && p.dirs[h.id]) || "";
     if (!f("cwd").value || f("cwd").value === autoDir) f("cwd").value = dir;  // 主人自己填的不要蓋掉
@@ -84,6 +90,7 @@
     if (host() && host().windows && !f("cwd").value.trim()) { err("這台是 Windows，要填資料夾"); f("cwd").focus(); return; }
     const b = Object.fromEntries(["host", "model", "effort", "name", "task", "cwd"].map((k) => [k, f(k).value.trim()]));
     if (f("project").value === "+") b.new_project = f("new_project").value.trim(); else b.project = f("project").value;
+    if (!$q("#nspAcct").hidden && f("acct").value) b.acct = f("acct").value;
     busy = true; const g = $q(".go"); g.disabled = true; g.textContent = "開啟中…"; err("");
     try { await post(b); F.reset(); const re = () => { if (done) done(); if (window.PRJ && PRJ.load) PRJ.load(); }; close(); re(); [2500, 6000].forEach((t) => setTimeout(re, t)); } catch (x) { err(x.message); }
     busy = false; g.disabled = false; g.textContent = "開始";

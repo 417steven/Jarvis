@@ -14,7 +14,6 @@ import logging
 import time
 from datetime import datetime
 
-from .events import bus
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +53,7 @@ async def run_once(reason: str) -> None:
 
         r = await brain.compact(OWNER_KEY, note=f"（自動整理對話：{reason}，收進摘要")
         log.info("自動整理對話（%s）：收進摘要 %s 則", reason, r["folded"])
-        if r["folded"]:
-            bus.publish("notice", text=f"已自動整理對話（{reason}）：收進摘要 {r['folded']} 則")
+        # 主人 2026-12-27：Activity Log 先不用顯示這一行（Jarvis 自己對話的狀態）。log 和對話紀錄裡都還有。
     except Exception:  # noqa: BLE001  整理失敗不影響其他功能，下次時機再試
         log.exception("自動整理對話失敗（%s）", reason)
     finally:

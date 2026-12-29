@@ -45,14 +45,19 @@ class LiveBusy(LiveError):
 
 # ---------- 各主機：session 清單、讀對話紀錄 ----------
 
+# 預設的 ~/.claude 之外，每個帳號資料夾（~/.claude-acct/<名稱>，見 sessions.ACCT_RE）有自己的 session 清單
 _LIST_SH = r"""
-for f in "$HOME"/.claude/sessions/*.json; do
-  [ -f "$f" ] || continue
-  pid=$(basename "$f" .json)
-  [ -r "/proc/$pid/cmdline" ] || continue
-  tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q claude || continue
-  echo "##S $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)"
-  cat "$f"; echo
+for d in "$HOME"/.claude "$HOME"/.claude-acct/*; do
+  [ -d "$d/sessions" ] || continue
+  case "$d" in */.claude) ac=;; *) ac=$(basename "$d");; esac
+  for f in "$d"/sessions/*.json; do
+    [ -f "$f" ] || continue
+    pid=$(basename "$f" .json)
+    [ -r "/proc/$pid/cmdline" ] || continue
+    tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q claude || continue
+    echo "##S $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null) @$ac"
+    cat "$f"; echo
+  done
 done
 echo '##END'
 """
@@ -70,11 +75,14 @@ async def _list_linux(host: str) -> list[dict]:
             d = json.loads(body)
         except json.JSONDecodeError:
             continue
+        start, _, ac = head.partition("@")
         # 家目錄是共用的，清單裡會有別台的 session：pid 剛好在這台也存在時，用程式啟動時間再對一次
-        if str(d.get("procStart") or "") and head.strip() and str(d["procStart"]) != head.strip():
+        if str(d.get("procStart") or "") and start.strip() and str(d["procStart"]) != start.strip():
             continue
         if d.get("sessionId"):
             d["id"] = d["sessionId"]
+            if sessions.ACCT_RE.match(ac.strip()):  # 不是用預設帳號開的
+                d["acct"] = sessions.ACCT[d["id"]] = ac.strip()
             got.append(d)
     return got
 
@@ -186,8 +194,9 @@ async def _stopped(host: str, target: str) -> str:
     except Exception:  # noqa: BLE001
         return ""
     low = _plain_name(target)
-    for c in sessions.snapshot_to_dict(snap)["claude_sessions"]:
-        if c["kind"] == "background" and low and (low in _plain_name(c.get("name")) or str(c["id"]).startswith(target[:8])):
+    rows = [c for c in sessions.snapshot_to_dict(snap)["claude_sessions"] if c["kind"] == "background" and not c.get("pid")]  # 有 pid＝程式還在跑，不是停著
+    for c in sorted(rows, key=lambda c: _plain_name(c.get("name")) != low):  # 名字完全一樣的優先，不要拿名字相近的來說
+        if low and (low in _plain_name(c.get("name")) or str(c["id"]).startswith(target[:8])):
             return (f"{host} 的「{c.get('name')}」是停著的背景 session（狀態 {c.get('state')}），現在沒有程式在跑，訊息送不進去。"
                     f"要接著用，請主人在那台執行 claude attach {c['id']}；或是另開一個新的 session。")
     return ""
@@ -205,7 +214,9 @@ def parked(host: str, target: str) -> dict | None:
 
 
 async def _resume(host: str, a: dict, body: str) -> None:
-    """不帶任何參數：它會沿用原本的模型和設定。"""
+    """不帶任何旗標：背景 session 留著自己開的時候的模型和 effort，叫醒時照那些跑。
+    帶了旗標（--effort、--model…）Claude 就不接原本的，改成另開一份複本（2026-12-29 實測：主人的訊息跑到複本去）。
+    主人在視窗上選的 effort 是「只用在這個 session」，跟著舊的那支程式沒了：醒來之後由 sesschat._picked 排著補回去。"""
     if not a["cwd"]:
         raise LiveError("不知道它的工作目錄，接不起來")
     if win_host.is_windows(host):
@@ -215,7 +226,7 @@ async def _resume(host: str, a: dict, body: str) -> None:
             raise LiveError(str(e)) from None
     else:
         try:
-            code, out, err = await sessions.run(host, f"cd {shlex.quote(a['cwd'])} || exit 3\n{sessions.CLAUDE} --bg --resume {a['id']} {shlex.quote(body)}", timeout=60)
+            code, out, err = await sessions.run(host, f"{sessions.acct_env(sessions.acct_of(a['id']))}cd {shlex.quote(a['cwd'])} || exit 3\n{sessions.CLAUDE} --bg --resume {a['id']} {shlex.quote(body)}", timeout=60)
         except sessions.SessionError as e:
             raise LiveError(str(e)) from None
         if code:
@@ -274,6 +285,8 @@ async def resolve(host: str, target: str) -> dict:
     if not hit:
         hit = [a for a in sess if (_plain_name(target) and _plain_name(target) in _plain_name(a.get("name")))
                or (len(low) >= 6 and a["id"].lower().startswith(low))]
+    if len(hit) > 1:  # 同名的視窗空殼（裡面的對話已經移到背景，那個背景 session 又停了）不跟真的在跑的搶：2026-12-24 害「Jarvis Develop」送不進去
+        hit = [a for a in hit if not a.get("parkedJobId")] or hit
     if len(hit) == 1:
         return hit[0]
     names = "、".join(f"「{a.get('name') or a['id'][:8]}」" for a in sess) or "（沒有）"
@@ -501,8 +514,10 @@ async def _status(host: str, sid: str) -> str:
         return ""
 
 
-async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing: bool = True, quick: float = 0) -> dict:
+async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing: bool = True, quick: float = 0, owner: bool = False) -> dict:
     """把 text 送進那個正在跑的 session，等它回答。
+
+    owner=True：主人自己在介面上打的（或說的）原文，標明是本人。Jarvis 或程式寫的話不能用。
 
     回傳 {session, how: typed|message, reply, done, note}。done=False 表示時間到了它還在做。
     quick > 0：確定送到之後只等到第 quick 秒（幾秒內就答完的照樣帶回來），還沒答完就先回來，後面由 watch() 回報。
@@ -521,15 +536,18 @@ async def talk(host: str, target: str, text: str, wait: float = 90, allow_typing
     sid = a["id"]
     size, _ = await _read(host, sid, -1)
     ref = "ref:" + secrets.token_hex(4)
+    via = "主人本人在 JARVIS 介面直接說的" if owner else "經 Jarvis 轉達"
     typed = False
     if a.get("status") == "parked":
-        await _resume(host, a, f"{text}\n\n（經 Jarvis 轉達，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
+        await _resume(host, a, f"{text}\n\n（{via}，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
         typed = True
     elif allow_typing and not win_host.is_windows(host) and str(a.get("status") or "") in TYPE_OK:
-        typed = await _type(host, a, f"{text} （經 Jarvis 轉達，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
+        typed = await _type(host, a, f"{text} （{via}，{ref}；有檔案要交給我就在回覆最後寫 FILE: 絕對路徑）")
     courier = ""
     if not typed:
-        body = (f"[Jarvis（主人的個人助理）代主人傳話，主人已在 Jarvis 那邊同意送出這則訊息。{ref}]\n{text}\n\n"
+        head = ("主人本人在 JARVIS 的 session 視窗直接跟你說的話，原文照送，不是 Jarvis 寫的或轉述的。你的視窗沒辦法直接打字進去，所以由信差送來，系統才會標成別的 session 傳來。"
+                if owner else "Jarvis（主人的個人助理）代主人傳話，主人已在 Jarvis 那邊同意送出這則訊息。")
+        body = (f"[{head}{ref}]\n{text}\n\n"
                 "（直接在這個對話裡回答就好，Jarvis 會讀你在這裡的回覆。不要用 SendMessage 回傳：送這則訊息的信差已經離線，回傳會失敗。"
                 "之後有問題要問主人，照常在這裡問，Jarvis 會轉告。有檔案要交給主人，在回覆最後另起一行寫 FILE: 絕對路徑。）")
         if mercury.on() and a.get("name"):
@@ -975,7 +993,7 @@ class _Screen:
                 raise LiveError("session id 格式不對")
             await self._run(f"command -v tmux >/dev/null || {{ echo '##NOTMUX'; exit 0; }}\n"
                             f"tmux new-session -d -s {self.target} -x 200 -y 50 "
-                            + shlex.quote(f"env -u CLAUDE_CONFIG_DIR {sessions.CLAUDE} attach {job}"))
+                            + shlex.quote(sessions.attach_cmd(self.a["id"], job)))
         else:
             out = await self._run(_PANE_OK.replace("__PANE__", shlex.quote(self.target)).replace("__PID__", str(int(self.a["pid"])))
                                   + "echo '##OK'")
@@ -1046,7 +1064,8 @@ async def dialog(host: str, a: dict) -> dict | None:
 
 async def press(host: str, a: dict, stamp, opts: list[str], want: int, text: str = "", tab: bool = False) -> str:
     """替主人選第 want 個選項；text：選那一項之後自己打的回覆（tab：要先按 Tab 才能打）。每一步都對過畫面，對不上就不按。"""
-    if await _stamp(host, a["id"]) != ("waiting", stamp):
+    # 信任畫面的 Claude 還沒登記成 session，沒有狀態可以對：靠下面「畫面上的選項要跟卡片上的一樣、游標要停在那一項」把關
+    if not a.get("trust") and await _stamp(host, a["id"]) != ("waiting", stamp):
         return "那個視窗已經變了（可能你自己按過），我沒有按。"
     scr = _Screen(host, a)
     try:
@@ -1113,6 +1132,87 @@ async def answer_prompt(host: str, a: dict, timeout: float = 600) -> str:
 
 
 # ---------- 唯讀指令自動放行：ls、cat、grep、git status 這類只讀不寫的，不用問主人 ----------
+_TRUST_SH = sessions.SCREEN_SH + r"""
+st=$(jv_screen "$t"); echo "$st"
+[ "$st" = '##TRUST' ] && tmux display-message -p -t "$t" '@@PANE #{pane_id} #{pane_pid} #{pane_current_path}'
+true
+"""
+
+
+async def _trust_screen(host: str, name: str) -> tuple[str, dict | None]:
+    """tmux session 的畫面是哪一種（sessions.SCREEN_SH）。停在「要不要信任這個資料夾」時 Claude 還沒登記成 session、
+    list_sessions 看不到它，所以另外給 _Screen 要的東西：哪個 pane、裡面那支程式的 pid，還有是哪個資料夾。"""
+    sessions._check_name(name)
+    _, out, _ = await sessions.run(host, f"t={shlex.quote('=' + name + ':')}\n" + _TRUST_SH, timeout=20)
+    st = next((x.strip() for x in out.split("\n") if x.startswith("##")), "##NOPANE")
+    m = re.search(r"^@@PANE (%\d+) (\d+) (.+)$", out, re.M)  # tmux 的格式字串裡 ## 會變成一個 #，所以記號不用 ##
+    a = {"id": f"trust:{name}", "name": name, "tmux": f"{name}.{m[1]}", "pid": int(m[2]), "dir": m[3].strip(), "trust": True} if m and st == "##TRUST" else None
+    return st, a
+
+
+async def answer_trust(host: str, name: str, label: str = "", timeout: float = 600) -> dict | None:
+    """tmux session 停在「要不要信任這個資料夾」：跳卡片問主人。他同意才按 Yes；他說不要就按 No（Claude 結束、那個 session 關掉）；
+    沒回答就不動。信任資料夾是主人的決定：這張卡片沒有「以後不用再問」，也沒有任何自動同意。
+    回 None：不是停在那個畫面。回傳 {"trusted": 有沒有信任, "gone": 那個 session 還在不在, "note": 給主人的一句話}。"""
+    from .approvals import NO, YES, broker
+    from .tools import _say
+
+    try:
+        _, a = await _trust_screen(host, name)
+    except sessions.SessionError:
+        return None
+    if not a:
+        return None
+    key, label = f"{host}:{a['id']}", label or name
+    if key in _asking:
+        return {"trusted": False, "gone": False, "note": "這個資料夾已經在問你了，請看前一張卡片。"}
+    _asking.add(key)
+    try:
+        d = await dialog(host, a)
+        pick = {k: next((i for i, o in enumerate(d["options"]) if re.match(rf"(?:\d+\. )?{k}\b", o)), None) for k in ("Yes", "No")} if d else {}
+        if pick.get("Yes") is None or pick.get("No") is None:
+            return {"trusted": False, "gone": False, "note": "畫面上找不到信任的選項，我沒有按。"}
+        folder = next((x for x in d["context"].split("\n") if x.startswith(("/", "~"))), a["dir"])
+        short = "/".join(folder.rstrip("/").split("/")[-2:])
+        q = (f"🔐 要信任 {host} 的資料夾 {folder} 嗎？\n「{label}」要在裡面開工：信任之後 Claude 才會開始，裡面的檔案和設定它都能讀、改、執行。\n"
+             f"範圍包含它底下所有的子資料夾：之後在裡面開 session 都不會再問。\n"
+             f"取消＝不信任，不會開始。\n\nClaude 的畫面：\n{d['context']}")
+        ans = await broker.ask(q[:3500], [YES, NO], timeout,
+                               _say(f"The {say_name(label)} session can't start until its folder, {short}, is trusted, sir. Shall I trust it?",
+                                    f"{say_name(label)} 要先信任資料夾 {short} 才能開始，要信任嗎？"))
+        if ans not in (YES, NO):
+            return {"trusted": False, "gone": False, "note": "你沒有回答，我沒有動它，它還停在信任的畫面。"}
+        note = await press(host, a, None, d["options"], pick["Yes" if ans == YES else "No"])
+        st = "##TRUST"
+        for _ in range(8):  # 按了以後等畫面換掉（信任有存進去、Claude 開始跑）
+            st, _ = await _trust_screen(host, name)
+            if st not in ("##TRUST", "##BLANK"):
+                break
+            await asyncio.sleep(0.5)
+        return {"trusted": ans == YES and st not in ("##TRUST", "##NOPANE"), "gone": st == "##NOPANE", "note": note}
+    finally:
+        _asking.discard(key)
+
+
+async def ask_trust(host: str, cwd: str, label: str, acct: str = "") -> dict | None:
+    """背景模式沒有畫面可以回答「要不要信任這個資料夾」：開一個不給任務的暫時 tmux Claude 停在那個畫面，跳卡片問主人，問完收掉。
+    回傳跟 answer_trust 一樣；那個畫面沒出現回 None。"""
+    tmp = "trust-" + secrets.token_hex(3)
+    try:
+        await sessions.start_claude_tmux(host, cwd, tmp, acct=acct)
+    except sessions.NotStarted:
+        pass
+    except sessions.SessionError:
+        return None
+    try:
+        return await answer_trust(host, tmp, label)
+    finally:
+        try:
+            await sessions.run(host, f"tmux kill-session -t {shlex.quote('=' + tmp)} 2>/dev/null; true")
+        except sessions.SessionError:
+            pass
+
+
 _SAFE_CMDS = {"ls", "ll", "pwd", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "find", "fd", "du", "df",
               "echo", "printf", "which", "whoami", "id", "date", "stat", "file", "tree", "ps", "uptime", "free", "hostname",
               "uname", "realpath", "readlink", "dirname", "basename", "sort", "uniq", "cut", "diff", "nvidia-smi", "true",

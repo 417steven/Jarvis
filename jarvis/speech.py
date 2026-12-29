@@ -28,6 +28,7 @@ TRANSLATE_PROMPT = (
     "otherwise KEEP THE ORIGINAL CHINESE CHARACTERS inside the English sentence, e.g. 'Take 忠孝東路 to 公館站, sir.' "
     "They will be pronounced in Mandarin. NEVER write pinyin or any romanisation. Everything else must be English. "
     "Drop markdown, emoji, code and URLs; say numbers and times naturally. Keep it about the same length. "
+    "Use British spelling (organise, analyse, colour). "
     "Output ONLY the spoken English, nothing else."
 )
 
@@ -122,7 +123,12 @@ async def to_spoken(text: str) -> str:
     try:
         en = await _translate(text[:3000])
     except Exception:  # noqa: BLE001
-        log.exception("語音翻譯失敗，照原文念")
+        from . import lifecycle
+
+        if lifecycle.stopping:  # 關閉中，翻譯用的子程序被關掉了：不是錯誤
+            log.info("關閉中，語音翻譯沒做完，照原文念")
+        else:
+            log.exception("語音翻譯失敗，照原文念")
         return text
     if not en:
         return text

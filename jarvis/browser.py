@@ -4,6 +4,10 @@
 安全：只開 http(s) 的公開網址（不開本機和區網位址）、不下載檔案、不填表單；
 點擊看起來是送出／登入／付款／購買的按鈕前，由呼叫端先問主人（looks_sensitive）。
 瀏覽器閒置 5 分鐘自動關掉。
+
+兩個瀏覽器互相補（主人 2026-12-27 決定）：開網頁先用 Chromium（快），被擋、打不開或讀到空白就換 Obscura
+（Rust 寫的輕量瀏覽器，github.com/h4ckf0r0day/obscura）；搜尋先用 Obscura（Yahoo 會擋 Chromium），不行再換 Chromium。哪個網站適合哪個會記一小時。
+程式放 data/bin/obscura（不在 git 裡；目前 v0.2.9，官方 release 的 obscura-x86_64-linux.tar.gz）。沒有這個檔就全部用 Chromium，要換回去把它移走就好。
 """
 from __future__ import annotations
 import logging
@@ -11,15 +15,20 @@ log = logging.getLogger(__name__)
 
 import asyncio
 import ipaddress
+import json
 import re
 import socket
 import time
 from urllib.parse import quote_plus, urlparse
 
+from .config import settings
+
 IDLE_CLOSE = 300
 MAX_CHARS = 6000
 _lock = asyncio.Lock()
-_st: dict = {"pw": None, "browser": None, "ctx": None, "page": None, "used": 0.0, "links": [], "reaper": None}
+# on：開著的瀏覽器 {"chromium"／"obscura": {browser, ctx, page, proc}}；engine：現在這個網頁開在哪一個；pick：網站 → (適合的瀏覽器, 記到什麼時候)
+_st: dict = {"pw": None, "on": {}, "engine": "", "pick": {}, "used": 0.0, "links": [], "reaper": None}
+OBSCURA = settings.data_dir / "bin" / "obscura"
 
 SENSITIVE = re.compile(
     r"送出|提交|確認訂|下單|訂購|購買|結帳|付款|支付|登入|登录|註冊|注册|刪除|轉帳|捐款|預約|訂位|報名|寄出|發布|發表|"
@@ -62,53 +71,136 @@ async def _route(route):
     await route.continue_()
 
 
-async def _ensure():
-    if _st["page"] and not _st["page"].is_closed():
-        return _st["page"]
+async def _start_obscura(on: dict) -> str:
+    """開 Obscura（程式記在 on["proc"]），回傳連線網址。只綁本機、隨機埠；不給它 JARVIS 的環境變數（裡面有金鑰）。"""
+    home = settings.data_dir / "bin" / "obscura-home"
+    home.mkdir(parents=True, exist_ok=True)
+    ready = home / "ready.json"
+    ready.unlink(missing_ok=True)
+    on["proc"] = p = await asyncio.create_subprocess_exec(
+        str(OBSCURA), "serve", "--port", "0", "--ready-file", str(ready), "--quiet", cwd=home,
+        env={"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "Asia/Taipei"},
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    for _ in range(100):
+        if ready.exists():
+            return f"http://127.0.0.1:{json.loads(ready.read_text())['port']}"
+        if p.returncode is not None:
+            break
+        await asyncio.sleep(0.05)
+    raise BrowserError("Obscura 開不起來")
+
+
+async def _guard(page) -> None:
+    """Chromium：每一次轉址都再檢查一次位址（page.route 只看得到第一個網址，公開網址轉到區網會漏掉）。Obscura 自己會擋。"""
+    cdp = await page.context.new_cdp_session(page)
+
+    async def paused(e: dict) -> None:
+        try:
+            await asyncio.to_thread(_check_url, e["request"]["url"])
+            await cdp.send("Fetch.continueRequest", {"requestId": e["requestId"]})
+        except BrowserError:
+            await cdp.send("Fetch.failRequest", {"requestId": e["requestId"], "errorReason": "Aborted"})  # 不用 AccessDenied：它的錯誤頁會打斷下一次開網頁
+        except Exception:  # noqa: BLE001  頁面已經關了
+            pass
+    cdp.on("Fetch.requestPaused", lambda e: asyncio.ensure_future(paused(e)))
+    await cdp.send("Fetch.enable", {"patterns": [{"urlPattern": "http*", "resourceType": "Document"}]})
+
+
+async def _ensure(engine: str):
+    on = _st["on"].get(engine)
+    if on and on.get("page") and not on["page"].is_closed() and on["browser"].is_connected():
+        return on["page"]
+    if on and not (on.get("browser") and on["browser"].is_connected()):  # 斷線了：清乾淨再重開
+        await close(engine)
     from playwright.async_api import async_playwright
 
     if not _st["pw"]:
         _st["pw"] = await async_playwright().start()
-    if not _st["browser"] or not _st["browser"].is_connected():
-        _st["browser"] = await _st["pw"].chromium.launch(headless=True, args=["--disable-dev-shm-usage"])
-    _st["ctx"] = await _st["browser"].new_context(
+    on = _st["on"].setdefault(engine, {})
+    if not on.get("browser"):
+        if engine == "obscura":
+            on["browser"] = await _st["pw"].chromium.connect_over_cdp(await _start_obscura(on), timeout=8000)
+        else:
+            on["browser"] = await _st["pw"].chromium.launch(headless=True, args=["--disable-dev-shm-usage"])
+    on["ctx"] = await on["browser"].new_context(
         locale="zh-TW", timezone_id="Asia/Taipei", accept_downloads=False, viewport={"width": 1280, "height": 900},
         user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
-    await _st["ctx"].route("**/*", _route)
-    _st["page"] = await _st["ctx"].new_page()
-    _st["page"].on("dialog", lambda d: asyncio.ensure_future(d.dismiss()))
-    _st["page"].on("popup", lambda p: asyncio.ensure_future(p.close()))
+    await on["ctx"].route("**/*", _route)
+    page = await on["ctx"].new_page()
+    if engine == "chromium":
+        await _guard(page)
+    page.on("dialog", lambda d: asyncio.ensure_future(d.dismiss()))
+    page.on("popup", lambda p: asyncio.ensure_future(p.close()))
+    on["page"] = page
     if not _st["reaper"] or _st["reaper"].done():
         _st["reaper"] = asyncio.create_task(_reap())
-    return _st["page"]
+    return page
+
+
+async def _auto(url: str, work, first: str = "chromium"):
+    """work(page, engine, last) 先用 first 做，出錯（打不開、被擋、空白、逾時）就換另一個再做一次；換了才成功的網站記一小時。"""
+    host = urlparse(url).hostname or ""
+    pick, until = _st["pick"].get(host, ("", 0))
+    if time.time() < until:
+        first = pick
+    order = [first, "obscura" if first == "chromium" else "chromium"] if OBSCURA.exists() else ["chromium"]
+    for engine in order:
+        last = engine == order[-1]
+        try:
+            async with asyncio.timeout(35):
+                out = await work(await _ensure(engine), engine, last)
+        except Exception as e:  # noqa: BLE001
+            why = (str(e).splitlines() or [""])[0][:200] or ("太久沒反應" if isinstance(e, TimeoutError) else type(e).__name__)
+            if engine == "obscura":  # 出過錯的分頁可能已經壞了：關掉，下次重開（約 0.3 秒）
+                await close("obscura")
+            if "private/internal" in why:
+                raise BrowserError("不開本機或區網的位址") from None
+            if last:
+                raise BrowserError(why) from None
+            log.info("%s 開 %s 不成，換另一個瀏覽器：%s", engine, host, why)
+            continue
+        if engine != order[0]:
+            _st["pick"][host] = (engine, time.time() + 3600)
+        return out
 
 
 async def _reap():
     while True:
         await asyncio.sleep(60)
-        if _st["browser"] and time.time() - _st["used"] > IDLE_CLOSE and not _lock.locked():
+        if _st["on"] and time.time() - _st["used"] > IDLE_CLOSE and not _lock.locked():
             await close()
             return
 
 
-async def close() -> None:
-    for k in ("ctx", "browser"):
-        try:
-            if _st[k]:
-                await _st[k].close()
-        except Exception:  # noqa: BLE001
-            pass
+async def close(engine: str = "") -> None:
+    """關掉一個瀏覽器；不指定就全部關掉。"""
+    for name in [engine] if engine else list(_st["on"]):
+        on = _st["on"].pop(name, {})
+        p = on.get("proc")
+        if p and p.returncode is None:  # 先關 Obscura：它卡住時，下面的 close 才不會一直等
+            p.kill()
+            await p.wait()
+        for k in ("ctx", "browser"):
+            try:
+                if on.get(k):
+                    await asyncio.wait_for(on[k].close(), 5)
+            except Exception:  # noqa: BLE001
+                pass
+        if name == _st["engine"]:
+            _st.update(engine="", links=[])
+    if engine:
+        return
     try:
         if _st["pw"]:
             await _st["pw"].stop()
     except Exception:  # noqa: BLE001
         pass
-    _st.update(pw=None, browser=None, ctx=None, page=None, links=[])
+    _st["pw"] = None
 
 
 _JS_LINKS = r"""() => {
   const out = [], seen = new Set();
-  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2 && getComputedStyle(e).visibility !== 'hidden'; };
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
   for (const e of document.querySelectorAll('a[href], button, [role=button], input[type=submit], input[type=button], summary')) {
     if (!vis(e)) continue;
     const t = (e.innerText || e.value || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -151,12 +243,23 @@ def _focus(lines: list[str], find: str, max_chars: int) -> str:
     return "\n".join(out)[:max_chars]
 
 
-async def _read(page, find: str, max_chars: int, links: bool) -> dict:
-    try:
-        await page.wait_for_load_state("networkidle", timeout=6000)
-    except Exception:  # noqa: BLE001  一直有連線的網站：就用目前的內容
-        pass
+async def _settle(page) -> None:
+    """等文字長完（長度幾乎沒變），大約 6 秒為限。不等網路全部安靜：有廣告的網站常常要等滿。"""
+    last, same, end = -1, 0, time.time() + 6
+    while time.time() < end:
+        n = await page.evaluate("() => document.body ? document.body.innerText.length : 0")
+        same = same + 1 if abs(n - last) <= last * 0.01 else 0
+        if same >= (1 if n > 5000 else 2 if n > 1000 else 5):  # 字越少越可能還在載入，多等一下
+            return
+        last = n
+        await asyncio.sleep(0.4)
+
+
+async def _read(page, find: str, max_chars: int, links: bool, strict: bool = False) -> dict:
+    await _settle(page)
     text = await page.evaluate("() => document.body ? document.body.innerText : ''")
+    if strict and len(text.strip()) < 50:
+        raise BrowserError("頁面是空白的")
     body = _focus(_compact(text), find, max_chars)
     _st["links"] = await page.evaluate(_JS_LINKS)
     out = {"title": (await page.title())[:120], "url": page.url[:300], "text": body}
@@ -175,15 +278,25 @@ async def open_page(url: str = "", query: str = "", find: str = "", max_chars: i
         url = "https://" + url
     url = await asyncio.to_thread(_check_url, url)
     async with _lock:
-        _st["used"] = time.time()
-        page = await _ensure()
+        return await _goto(url, find, max_chars, links)
+
+
+async def _goto(url: str, find: str, max_chars: int, links: bool) -> dict:
+    _st["used"] = time.time()
+
+    async def work(page, engine, last):
         try:
-            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            r = await page.goto(url, wait_until="domcontentloaded", timeout=25000 if last else 15000)
         except Exception as e:  # noqa: BLE001
             raise BrowserError(f"打不開：{str(e).splitlines()[0][:200]}") from None
-        r = await _read(page, find, max_chars, links)
-        _st["used"] = time.time()
-        return r
+        if r and (r.status in (401, 403, 429) or r.status >= 500):
+            raise BrowserError(f"這個網站擋住了（{r.status}）")
+        out = await _read(page, find, max_chars, links, strict=not last)
+        _st["engine"] = engine
+        return out
+    r = await _auto(url, work)
+    _st["used"] = time.time()
+    return r
 
 
 _JS_GOOGLE = r"""() => [...document.querySelectorAll('#search a:has(h3)')].map(a => {
@@ -205,7 +318,6 @@ _JS_YAHOO = r"""() => [...document.querySelectorAll('#web li .algo, #web li .dd.
 
 async def _cse(query: str) -> list[dict]:
     """Google 官方 Custom Search API；沒設定金鑰或失敗（額度用完等）回空的。"""
-    from .config import settings
     if not (settings.google_cse_key and settings.google_cse_cx) or time.time() < _st.get("cse_block", 0):
         return []
     import httpx
@@ -225,7 +337,6 @@ async def _cse(query: str) -> list[dict]:
 
 async def _tavily(query: str) -> list[dict]:
     """Tavily 搜尋 API；沒設定金鑰或失敗（額度用完等）回空的。"""
-    from .config import settings
     if not settings.tavily_key or time.time() < _st.get("tv_block", 0):
         return []
     import httpx
@@ -249,11 +360,10 @@ _CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 async def _browse_search(query: str, names: list[str]) -> tuple[list[dict], str, str]:
     """用背景瀏覽器開搜尋頁；回傳 (結果, 用哪個, 錯誤)。Google 跳驗證碼一小時內跳過。"""
     urls = {"google": ("https://www.google.com/search?hl=zh-TW&q=" + quote_plus(query), _JS_GOOGLE),
-            "yahoo": ("https://search.yahoo.com/search?p=" + quote_plus(query), _JS_YAHOO)}
-    err = ""
-    async with _lock:
-        _st["used"] = time.time()
-        page = await _ensure()
+            "yahoo": ("https://tw.search.yahoo.com/search?p=" + quote_plus(query), _JS_YAHOO)}  # 國際版會擋 Obscura
+
+    async def work(page, engine, last):
+        err = ""
         for name in names:
             url, js = urls[name]
             if name == "google" and time.time() < _st.get("g_block", 0):
@@ -276,7 +386,13 @@ async def _browse_search(query: str, names: list[str]) -> tuple[list[dict], str,
                 return res, name, ""
             log.info("搜尋 %s 沒結果：%s｜頁面：%s %s", name, query[:60], (await page.title())[:60],
                      (await page.evaluate("document.body.innerText.slice(0,150)")).replace("\n", " "))
-    return [], "", err
+        if err and engine == "obscura":  # 出過錯的分頁可能已經壞了
+            await close(engine)
+        return [], "", err
+
+    async with _lock:
+        _st["used"] = time.time()
+        return await _auto(urls[names[0]][0], work, first="obscura")
 
 
 async def _search(query: str) -> dict:
@@ -316,13 +432,12 @@ def link_item(target: str) -> dict:
 
 async def click(item: dict, find: str = "", max_chars: int = 3000, links: bool = False) -> dict:
     async with _lock:
-        page = _st["page"]
+        page = _st["on"].get(_st["engine"], {}).get("page")
         if not page or page.is_closed():
             raise BrowserError("網頁已經關掉了，重新用 browse_page 開")
         _st["used"] = time.time()
         if item.get("href") and not item.get("form"):
-            href = await asyncio.to_thread(_check_url, item["href"])
-            await page.goto(href, wait_until="domcontentloaded", timeout=25000)
+            return await _goto(await asyncio.to_thread(_check_url, item["href"]), find, max_chars, links)
         else:
             loc = page.get_by_text(item["t"], exact=True).first
             try:
@@ -331,6 +446,9 @@ async def click(item: dict, find: str = "", max_chars: int = 3000, links: bool =
                 try:
                     await page.get_by_role("button", name=item["t"]).first.click(timeout=5000)
                 except Exception as e:  # noqa: BLE001
+                    if _st["engine"] == "obscura":  # 不自動用 Chromium 重點一次：按鈕可能已經按到，會重複送出
+                        _st["pick"][urlparse(page.url).hostname or ""] = ("chromium", time.time() + 3600)
+                        raise BrowserError("這個瀏覽器點不到。再用 browse_page 開一次同一頁（會改用 Chromium），再點") from None
                     raise BrowserError(f"點不到：{str(e).splitlines()[0][:150]}") from None
             await asyncio.sleep(1.5)
         r = await _read(page, find, max_chars, links)

@@ -399,6 +399,8 @@
     try {
       await init();
       if (!stream) {
+        if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia))   // 沒有這個物件時，原本只丟一句看不懂的英文（2026-12-26 Mac 桌面程式）
+          throw new Error(window.isSecureContext ? "這個視窗還不能用相機（Mac 的 .app 要先加上相機和麥克風的說明）" : "這一頁是用 http 開的，瀏覽器不給相機，請改用 https 的網址開");
         stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" }, audio: false });
         video = video || Object.assign(document.createElement("video"), { muted: true, playsInline: true });
         video.srcObject = stream; await video.play();

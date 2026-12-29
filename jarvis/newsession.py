@@ -52,14 +52,24 @@ def _dirs() -> tuple[dict[str, dict[str, str]], dict[str, list[str]]]:
 async def options() -> dict:
     """表單要的東西：專案、裝置（各自能選的模型）、用過的資料夾。"""
     hosts = list(settings.session_hosts)
-    models = await asyncio.gather(*(sessions.model_choices(h) for h in hosts))
+    models, accts = await asyncio.gather(asyncio.gather(*(sessions.model_choices(h) for h in hosts)), asyncio.gather(*(_accts(h) for h in hosts)))
     dirs, used = _dirs()
     d = projects._load()
     pos = {v: n for n, v in enumerate(d["order"])}
     items = sorted(d["items"], key=lambda x: (pos.get(x["id"], -1), x.get("state") == "done", -x.get("updated", 0)))
     return {"projects": [{"id": x["id"], "name": x["name"], "dirs": dirs.get(x["id"], {})} for x in items],
-            "hosts": [{"id": h, "models": [{"id": v, "name": k} for k, v in m.items()], "dirs": used.get(h, []), "windows": h in settings.windows_hosts} for h, m in zip(hosts, models)],
-            "efforts": EFFORTS, "no_effort": {"qwen": ["medium"]}}
+            "hosts": [{"id": h, "models": [{"id": v, "name": k} for k, v in m.items()], "dirs": used.get(h, []), "windows": h in settings.windows_hosts, "accts": a} for h, m, a in zip(hosts, models, accts)],
+            "efforts": EFFORTS, "no_effort": {"qwen": ["medium"]}, "vers": sessions.claude_versions()}
+
+
+async def _accts(host: str) -> list[dict]:
+    """這台另外加過帳號才列（含預設那個）；只有預設帳號的回空的，表單就不顯示「帳號」那一欄。"""
+    from . import claudelogin
+
+    try:
+        return await claudelogin.accounts(host) if await claudelogin.names(host) else []
+    except Exception:  # noqa: BLE001  連不上：當作只有預設帳號
+        return []
 
 
 # ---------- 取名 ----------
@@ -137,12 +147,45 @@ async def _sid(host: str, out: str) -> str:
     return ""
 
 
+async def _trust_then(host: str, cwd: str, name: str, acct: str, again):
+    """資料夾還沒信任：跳卡片問主人（信任資料夾是另一個決定，按「開始」不算同意）。他同意就按 Yes，再開一次。"""
+    from . import live
+
+    r = None
+    if host not in settings.windows_hosts:
+        try:
+            r = await live.ask_trust(host, cwd, name, acct)
+        except Exception as e:  # noqa: BLE001
+            raise SessionError(f"沒辦法問你要不要信任 {cwd}：{str(e)[:200]}") from None
+    if r and r["trusted"]:
+        try:
+            return await again()
+        except SessionError as e:
+            if "not trusted" not in str(e).lower():
+                raise
+    elif r:
+        raise SessionError(f"沒有開：{cwd} 還沒信任（卡片上選了取消，或沒有回答）。要開就再按一次「開始」，在卡片上同意")
+    if acct:
+        raise SessionError(f"「{acct}」帳號還沒信任 {cwd}：在 session 視窗打 /login，選這個帳號按「沿用已信任的資料夾」"
+                           f"（或到 {host} 在這個資料夾執行一次 CLAUDE_CONFIG_DIR=~/.claude-acct/{acct} claude，選 Yes）之後再開")
+    raise SessionError(f"{host} 上的 Claude 還沒信任 {cwd}：到那台在這個資料夾執行一次 claude，選 Yes 之後再開")
+
+
 async def start(body: dict) -> dict:
-    """開 session。裝置必填；其他都可以空著。按「開始」就是主人同意，不再跳卡片。"""
+    """開 session。裝置必填；其他都可以空著。按「開始」就是主人同意，不再跳卡片（只有資料夾還沒信任時會問一次，見 _trust_then）。"""
     get = lambda k, n=200: str(body.get(k) or "").strip()[:n]  # noqa: E731
     host, model, effort, task, name = get("host", 40), get("model", 20), get("effort", 10), get("task", 8000), get("name", 64)
     if host not in settings.session_hosts:
         raise SessionError("要選一台裝置")
+    acct = get("acct", 24)
+    if acct:
+        from . import claudelogin
+
+        if acct not in await claudelogin.names(host, fresh=True):
+            raise SessionError(f"{host} 上沒有叫「{acct}」的帳號")
+        st = await claudelogin.status(host, acct=acct)
+        if st and not st["in"]:
+            raise SessionError(f"「{acct}」帳號還沒登入：在任一個 session 視窗打 /login，選它登入之後再開")
     if effort and (effort not in EFFORTS or (model == "qwen" and effort == "medium")):
         raise SessionError(f"{model or '這個模型'}不能用 effort {effort}")
     d = projects._load()
@@ -162,16 +205,17 @@ async def start(body: dict) -> dict:
     if model in sessions.session_models() and model not in name.lower():  # 看名稱就知道用哪個模型
         name = name[:55] + "-" + model
     prompt = (f"（專案：{pname}）\n" if pname and task else "") + task
+    go = lambda: sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=effort, acct=acct)  # noqa: E731
     try:
-        out = await sessions.start_claude_bg(host, cwd, prompt, name, model=model, effort=effort)
+        out = await go()
     except SessionError as e:
-        if "not trusted" in str(e).lower():
-            raise SessionError(f"{host} 上的 Claude 還沒信任 {cwd}：到那台在這個資料夾執行一次 claude，選 Yes 之後再開") from None
-        raise
+        if "not trusted" not in str(e).lower():
+            raise
+        out = await _trust_then(host, cwd, name, acct, go)
     sid = await _sid(host, out)
     if new:
         it = projects.create(new, task)
     if it and sid:
         projects.assign(sid, it["id"], host, name)
     session_alerts.poke()
-    return {"name": name, "host": host, "cwd": cwd, "project": pname, "id": sid, "idle": not task, "t": time.time()}
+    return {"name": name, "host": host, "cwd": cwd, "project": pname, "id": sid, "idle": not task, "t": time.time(), "acct": acct}

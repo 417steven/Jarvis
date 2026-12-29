@@ -33,7 +33,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   html.rbk { --ac: 177, 140, 255; --acb: 158, 116, 255; --acc: 166, 128, 255; --ac2: #c4a6ff; --hot: #f1eaff; --hint: #dccbff; --onac: #12082a; --pbg1: 32, 20, 56; --pbg2: 12, 9, 20; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 var(--sans); overflow: hidden; }
-  #graph { position: fixed; inset: 0; }
+  #graph { position: fixed; inset: 0; -webkit-user-select: none; user-select: none; }   /* 拖著轉球的時候不要開始選字 */
   html.webmode #graph { opacity: 0; pointer-events: none; }   /* 神經網模式：節點圖還在跑（球的旋轉共用），只是不顯示 */
   html, body { background: #000; overflow: clip; }   /* 純黑（主人 2026-12-23：之前的深藍黑看起來是藍的） */
   ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 4px; }
@@ -91,7 +91,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 
   /* 右側：HUD */
   #hud { position: fixed; right: calc(var(--colR) + (var(--colW) - var(--hudW)) / 2); top: 31vh; width: var(--hudW); text-align: center; pointer-events: none; }
-  #hud #hudBtn { width: var(--hudW); height: var(--hudW); overflow: visible; pointer-events: auto; cursor: pointer; background: transparent; outline: none; -webkit-tap-highlight-color: transparent; user-select: none; touch-action: none; -webkit-touch-callout: none; transition: transform .2s, filter .2s; }
+  #hud #hudBtn { width: var(--hudW); height: var(--hudW); overflow: visible; pointer-events: auto; cursor: pointer; background: transparent; outline: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; touch-action: none; -webkit-touch-callout: none; transition: transform .2s, filter .2s; }
   #hud #hudBtn { filter: brightness(1.22) drop-shadow(0 0 4px color-mix(in srgb, var(--hud) 85%, transparent)) drop-shadow(0 0 15px color-mix(in srgb, var(--hud) 58%, transparent)); }   /* 平常就發光 */
   #hud #hudBtn:hover, #hud.menu #hudBtn { filter: brightness(1.22) drop-shadow(0 0 5px color-mix(in srgb, var(--hud) 92%, transparent)) drop-shadow(0 0 19px color-mix(in srgb, var(--hud) 66%, transparent)); }
   #hud #hudBtn:active { transform: scale(.96); }
@@ -127,7 +127,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #hud .spin.fast { animation-duration: 6s; }
   /* 圓環外圈的扇形選單（滑鼠移到圓環才出現；取代原本下面那一排按鈕） */
   #hud.menu { z-index: 40; }
-  #hudMenu { position: absolute; left: 50%; top: calc(var(--hudW) / 2); width: calc(var(--hudW) * 1.7368); height: calc(var(--hudW) * 1.7368); transform: translate(-50%, -50%); overflow: visible; pointer-events: none; user-select: none; }
+  #hudMenu { position: absolute; left: 50%; top: calc(var(--hudW) / 2); width: calc(var(--hudW) * 1.7368); height: calc(var(--hudW) * 1.7368); transform: translate(-50%, -50%); overflow: visible; pointer-events: none; -webkit-user-select: none; user-select: none; }
   #hudMenu .bridge { fill: none; stroke: transparent; stroke-width: 10; pointer-events: none; }
   #hudMenu .sec { opacity: 0; transform: scale(.8); pointer-events: none; cursor: pointer; transition: opacity .12s, transform .14s; }
   #hud.menu #hudMenu .sec { opacity: 1; transform: none; pointer-events: auto; transition: opacity .2s var(--d, 0s), transform .3s cubic-bezier(.2, 1.5, .4, 1) var(--d, 0s); }
@@ -213,9 +213,15 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #gestBtn { white-space: nowrap; } #gestBtn svg { width: 19px; height: 19px; vertical-align: -5px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   #gestBtn:not(.off) svg { margin-right: 4px; filter: drop-shadow(0 0 3px rgba(var(--ac), .7)); }
   #cmd button.tts.off { color: var(--muted); border-color: var(--line); background: transparent; }
+  /* 按住說話的光球（跟 session 視窗同一顆）：字填進輸入框，不自動送出 */
+  #cmd #orbBtn { width: 48px; height: 48px; margin: -2px 0; padding: 0; border: 0; border-radius: 50%; background: none !important; box-shadow: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; flex: none; align-self: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #cmd.tall #orbBtn { align-self: flex-end; }
+  #cmd #orbBtn canvas { width: 60px; height: 60px; margin: -6px; display: block; pointer-events: none; }
+  #cmd #orbBtn:focus-visible { outline: 2px solid rgba(var(--ac), .8); }
+  html.mercury .orb canvas { filter: grayscale(1) brightness(1.7); }   /* mercury 是黑白的：輸入列和 session 視窗的光球都一樣 */
   #approvals { position: fixed; left: calc((100vw - var(--feedW)) / 2 + 130px); bottom: 100px; transform: translateX(-50%); width: min(520px, 90vw); display: flex; flex-direction: column; gap: 8px; }
   .appr { background: linear-gradient(160deg, rgba(74, 10, 16, .95), rgba(40, 5, 9, .95)); border: 1px solid rgba(206, 46, 58, .75); border-radius: 12px; padding: 12px 16px; box-shadow: 0 0 30px rgba(190, 24, 40, .3); animation: fadein .3s ease; }
-  .appr .bar { display: flex; gap: 8px; align-items: baseline; margin: -12px -14px 0; padding: 10px 16px 8px; cursor: default; touch-action: none; user-select: none; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .appr .bar { display: flex; gap: 8px; align-items: baseline; margin: -12px -14px 0; padding: 10px 16px 8px; cursor: default; touch-action: none; -webkit-user-select: none; user-select: none; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .appr .bar .grip { color: var(--muted); font-weight: 400; letter-spacing: -2px; } .appr .bar:hover .grip { color: var(--text); }
   .appr textarea { display: block; width: 100%; box-sizing: border-box; min-height: 62px; max-height: 46vh; resize: vertical; background: rgba(0,0,0,.28); border: 1px solid rgba(206, 46, 58, .5); color: var(--text); border-radius: 8px; padding: 8px 10px; font: 13px/1.6 var(--sans); }
   .appr input.when { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; background: rgba(0,0,0,.28); border: 1px solid rgba(206, 46, 58, .55); border-radius: 8px; color: var(--text); padding: 8px 10px; font: 13px var(--sans); }
@@ -271,6 +277,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #nowp[hidden] { display: none; }
   #nowp .cdcol { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; }
   #nowp .ctl { display: flex; flex-direction: column; gap: 8px; flex: none; cursor: default; }   /* CD 右邊直排 */
+  #nowp:not(.yt) #nowpVid { display: none; } #nowp.yt .ctl { gap: 4px; } #nowp.yt:not(.short) .ctl button { height: 20px; }   /* YouTube 多一顆「變回影片」，四顆一樣高 */
   #nowp.short .ctl { gap: 4px; } #nowp.short .ctl button { height: 16px; } #nowp.short .ctl button svg { width: 11px; height: 11px; }
   /* 控制鈕：切角的 HUD 按鍵，線條圖示，青色發光 */
   #nowp .ctl button { width: 34px; height: 24px; padding: 0; border: none; background: rgba(var(--ac), .32); color: var(--cyan); cursor: pointer; position: relative;
@@ -323,7 +330,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   /* 時間、天氣：沒有框，科幻字體 */
   @font-face { font-family: "Orbitron"; src: url("/ui/vendor/orbitron.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
   :root { --scifi: "Orbitron", var(--mono); --jglow: rgba(var(--ac), .55); }
-  #clock, #wx { position: fixed; z-index: 4; white-space: nowrap; transform-origin: 0 0; user-select: none; }
+  #clock, #wx { position: fixed; z-index: 4; white-space: nowrap; transform-origin: 0 0; -webkit-user-select: none; user-select: none; }
   #clock { top: 41.5vh; left: 18px; }
   #clock .time { font: 700 44px/1 var(--scifi); letter-spacing: .05em; color: var(--hot); text-shadow: 0 0 22px var(--jglow), 0 0 2px rgba(var(--ac), .9); font-variant-numeric: tabular-nums; }
   #clock .time small { font-size: 20px; font-weight: 500; color: var(--cyan); opacity: .8; margin-left: 6px; }
@@ -421,6 +428,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #sessp .bd { padding: 4px 10px 6px; font-size: 12px; overflow: auto; }
   .sgrip { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; color: var(--muted); letter-spacing: -2px; }
   .sdel { background: none; border: none; color: var(--muted); cursor: pointer; font: 14px/1 var(--sans); padding: 0 4px; } .sdel:hover { color: #ff5c5c; }
+  .sarc { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 4px; } .sarc:hover, .sarc:focus-visible { color: rgb(var(--ac)); } .sarc .ico { width: 12px; height: 12px; display: block; }   /* 封存／復原 */
   /* 按住一列拖曳排序（Sessions、Projects、待辦）：那一列浮起來，像一片毛玻璃——後面的列糊掉透過來、上緣一條亮邊、底下有影子 */
   #sessp .s, #projs .p, .td { user-select: none; -webkit-user-select: none; transition: scale .2s cubic-bezier(.2, .9, .3, 1.3), opacity .2s; }
   .sdragging > :not(.sdrag) { opacity: .5; }   /* 其他列退後一點，手上那一列才跳得出來 */
@@ -450,13 +458,18 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   .fi .ico { width: 14px; height: 14px; } .sdel .ico, .td .rm .ico { width: 12px; height: 12px; display: block; } .td .ck .ico { width: 12px; height: 12px; display: block; margin: auto; stroke-width: 2.5; }
   #wx .ic .ico { width: 24px; height: 24px; display: block; } #wx .ri .ico { width: 12px; height: 12px; } .ce .lo .ico { width: 11px; height: 11px; }
   #cmd #attBtn .ico { width: 18px; height: 18px; display: block; } #cmd .tts .ico { width: 16px; height: 16px; display: block; } .att button .ico { width: 11px; height: 11px; display: block; }
+  #sessp .hd > * { flex: none; white-space: nowrap; } #sessp .hd .n { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }   /* 標題列擠的時候只縮數量，按鈕不會被推到框外 */
+  #spAuto { margin-left: 0 !important; } #spAuto[aria-pressed="false"] { opacity: .6; } :root #spAuto[aria-pressed="true"] { border-color: rgba(var(--ac), .8); background-color: rgba(var(--ac), .2); }   /* 亮著＝正在自動排 */
   #spAuto, .autoBtn { background: none; border: 1px solid rgba(var(--ac), .3); border-radius: 4px; color: var(--cyan); font-size: 11px; cursor: pointer; margin-left: 6px; }
   #sessp .s { display: grid; grid-template-columns: auto 1fr auto; gap: 1px 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
   #sessp .st { font: 600 11px var(--mono); letter-spacing: .5px; border: 1px solid; border-radius: 4px; padding: 0 4px; text-align: center; min-width: 58px; }
   #sessp .st.pulse { animation: spPulse 1.4s ease-in-out infinite; }
   @keyframes spPulse { 50% { opacity: .45; } }
   #sessp .nm { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #sessp .sdel { opacity: .35; } #sessp .s:hover .sdel { opacity: 1; }
+  #sessp :is(.sdel, .sarc) { opacity: .35; } #sessp .s:hover :is(.sdel, .sarc), #sessp .s.arc .sarc { opacity: 1; } #sessp .sbt { display: flex; align-items: center; }
+  #sessp .s.arc > :not(.sbt) { opacity: .55; }
+  #sessp .sarcT { display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 0 4px; background: none; border: none; color: var(--muted); font: 11px/1.5 var(--mono); cursor: pointer; }
+  #sessp .sarcT:hover, #sessp .sarcT:focus-visible { color: var(--text); } #sessp .sarcT .ico { width: 12px; height: 12px; transition: rotate .15s; } #sessp .sarcT[aria-expanded=true] .ico { rotate: 90deg; }
   #sessp .h { grid-column: 1 / 4; font: 11px/1.5 var(--mono); color: var(--muted); max-height: 3em; overflow: hidden; margin-top: 2px; }   /* 資訊列：整列寬、最多兩行，每一段不從中間斷開 */
   #sessp .h > * { white-space: nowrap; }
   #sessp .dt { grid-column: 1 / 4; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -541,7 +554,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #whoBtn.chg.shk { animation: whoRamp 1.4s cubic-bezier(.4, 0, .6, 1) forwards, whoShake .42s linear; }
   @keyframes whoRamp { to { color: rgb(var(--who)); border-color: rgb(var(--who)); background-color: rgba(var(--who), .26); box-shadow: 0 0 20px rgba(var(--who), .5), inset 0 1px 0 rgba(255, 255, 255, .5); } }
   @keyframes whoShake { 0%, 100% { translate: 0 0; } 12% { translate: -3px 0; } 26% { translate: 3px 0; } 40% { translate: -3px 0; } 54% { translate: 3px 0; } 68% { translate: -2px 0; } 84% { translate: 2px 0; } }
-  .fmove { position: fixed; z-index: 1001; width: 18px; height: 14px; cursor: default; touch-action: none; opacity: .3; color: var(--cyan); font: 12px/14px var(--mono); text-align: center; user-select: none; }
+  .fmove { position: fixed; z-index: 1001; width: 18px; height: 14px; cursor: default; touch-action: none; opacity: .3; color: var(--cyan); font: 12px/14px var(--mono); text-align: center; -webkit-user-select: none; user-select: none; }
   .fmove:hover, .fmove.hot { opacity: 1; }
   .fmove[hidden] { display: none; }
   .dragh { cursor: default; }
@@ -555,7 +568,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   .wgr .e, .wgr .w { top: 12px; bottom: 12px; width: 8px; cursor: default; } .wgr .e { right: -5px; } .wgr .w { left: -5px; }
   .wgr .ne, .wgr .nw, .wgr .sw { width: 14px; height: 14px; } .wgr .ne { top: -4px; right: -4px; cursor: default; } .wgr .sw { bottom: -4px; left: -4px; cursor: default; } .wgr .nw { top: -4px; left: -4px; cursor: default; }
   .wgr .se { right: 1px; bottom: 1px; width: 15px; height: 15px; cursor: default; opacity: .45; background: linear-gradient(135deg, transparent 0 50%, rgba(var(--ac), .9) 50% 58%, transparent 58% 70%, rgba(var(--ac), .9) 70% 78%, transparent 78%); } .wgr .se:hover { opacity: 1; }
-  .whd, #gauth .who, #asrcard .who, #vpcard .who, #calls .who, #snS { cursor: default; touch-action: none; user-select: none; }
+  .whd, #gauth .who, #asrcard .who, #vpcard .who, #calls .who, #snS { cursor: default; touch-action: none; -webkit-user-select: none; user-select: none; }
   #gauth, #asrcard, #vpcard, #approvals.wsz { overflow: auto; }
   #approvals.wsz > .appr { flex: 1 1 0; min-height: 150px; overflow: auto; display: flex; flex-direction: column; } #approvals.wsz .btns, #approvals.wsz .bar { flex: none; }
   #approvals.wsz .q { flex: 1 1 auto; min-height: 40px; max-height: none; } #approvals.wsz textarea { flex: 1 1 60px; height: auto !important; max-height: none; resize: none; }
@@ -565,7 +578,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   #filebox { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, 94vw); max-height: 82vh; z-index: 1000; display: flex; flex-direction: column;
     background: rgba(6, 14, 22, .96); border: 1px solid rgba(var(--ac), .45); border-radius: 12px; box-shadow: 0 0 40px rgba(var(--ac), .22); }
   #filebox[hidden] { display: none; }
-  #filebox .fhd { user-select: none; touch-action: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi); letter-spacing: .18em; color: var(--cyan); }
+  #filebox .fhd { -webkit-user-select: none; user-select: none; touch-action: none; display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(var(--ac), .2); font: 700 11px/1.2 var(--scifi); letter-spacing: .18em; color: var(--cyan); }
   #filebox .fhd .note { flex: 1; font: 12px/1.3 var(--mono); letter-spacing: 0; color: #9fb3c0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #filebox .fhd button { cursor: pointer; background: none; border: 1px solid rgba(var(--ac), .35); color: var(--cyan); border-radius: 8px; cursor: pointer; padding: 4px 8px; font: 12px var(--mono); }
   #filebox .fbd { overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
@@ -623,6 +636,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <button id="sph" title="切換 3D 球體／平面節點圖（3D 時拖曳空白處可以旋轉）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg><span>3D</span></button>
   <button id="entBtn" title="粒子本體：節點包在流動的粒子裡（關掉＝原本的金色點雲）"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 3v.01M12 21v.01M3 12h.01M21 12h.01M5.6 5.6h.01M18.4 5.6h.01M5.6 18.4h.01M18.4 18.4h.01"/></svg><span>粒子</span></button>
   <button id="sysBtn" title="系統檢查：各台主機、Google、語音、額度、session…（也可以說「system check」；右鍵＝叫出清單和「All clear.」調位置大小）"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg><span>系統檢查</span></button>
+  <button id="vpBtn" hidden><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1"/><rect x="4" y="14" width="16" height="6" rx="1"/><path d="M7.5 7h.01M7.5 17h.01"/></svg><span>語音：本機</span></button>
   <button id="sklBtn" title="看全部 skill 的功能，設定哪些預設開啟（也可以打 /skills）"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Skills</span></button>
   <button id="mcpBtn" title="外部工具（MCP）：清單、新增、開關、刪除（也可以打 /mcp）"><svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg><span>MCP</span></button>
   <button id="wpkBtn" title="選要顯示哪些框（也可以打 /windows）"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 9h18M6.5 7h.01M9.5 7h.01"/></svg><span>視窗</span></button>
@@ -636,7 +650,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 <div id="cal" class="jp"><div class="hd"><span id="calTitle" title="點一下回到今天">TODAY</span><span class="n" id="calCount"></span></div><div class="bd" id="calList"></div><button class="calNav" id="calPrev" title="前一天">‹</button><button class="calNav" id="calNext" title="後一天">›</button></div>
 <div id="gpu" class="jp"><div class="hd"><span>DEVICES</span><span class="n" id="gpuCount"></span></div><div class="bd" id="gpuList"></div></div>
 <div id="news" class="jp"><div class="hd"><span>NEWS</span><span class="tabs"><button id="newsTw" class="on" title="台灣新聞（中央社、自由時報）">台灣</button><button id="newsWorld" title="國際新聞（中央社、自由時報、BBC）">國際</button></span><span class="n" id="newsCount"></span></div><div class="bd" id="newsList"><div class="none">LOADING…</div></div></div>
-<div id="sessp" class="jp"><div class="hd"><span>SESSIONS</span><span class="n" id="spN"></span><button id="spWt" type="button" hidden title="看每個 session 在獨立分支裡改了什麼"></button><button id="spAuto" type="button" hidden title="取消自訂順序，照狀態自動排">自動排序</button></div><div class="bd" id="spList">讀取中…</div></div>
+<div id="sessp" class="jp"><div class="hd"><span>SESSIONS</span><span class="n" id="spN"></span><button id="spWt" type="button" hidden title="WORKTREES：看每個 session 在獨立分支裡改了什麼"></button><button id="spAuto" type="button" aria-pressed="true">自動排序</button></div><div class="bd" id="spList">讀取中…</div></div>
 <div id="netact"><div id="netV">—</div></div>
 <div id="fact"><div id="factT" title="點一下換一句"></div></div>
 <div id="snake"><div class="box"><div id="snS">SNAKE · 0</div><canvas id="snC" width="480" height="480"></canvas><div>方向鍵移動 · 空白鍵重來 · ESC 關閉</div></div></div>
@@ -685,7 +699,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
 
 <div id="nowp" class="panel" hidden title="點一下播放／暫停">
   <div class="cdcol"><div class="cd" id="nowpCd"></div>
-    <div class="ctl" id="nowpCtl"><button id="nowpPrev" title="上一首"><svg viewBox="0 0 16 16"><path d="M3.2 3v10"/><path d="M13 3.4 6.4 8l6.6 4.6z"/></svg></button><button id="nowpRep" title="單曲循環"><svg viewBox="0 0 16 16"><path d="M3 7.2V6.4a2.4 2.4 0 0 1 2.4-2.4h7.2"/><path d="m10.8 2.2 1.9 1.8-1.9 1.8"/><path d="M13 8.8v.8a2.4 2.4 0 0 1-2.4 2.4H3.4"/><path d="m5.2 13.8-1.9-1.8 1.9-1.8"/><text id="nowpRep1" x="8" y="10.6" text-anchor="middle">1</text></svg></button><button id="nowpNext" title="下一首"><svg viewBox="0 0 16 16"><path d="M12.8 3v10"/><path d="M3 3.4 9.6 8 3 12.6z"/></svg></button></div></div>
+    <div class="ctl" id="nowpCtl"><button id="nowpPrev" title="上一首"><svg viewBox="0 0 16 16"><path d="M3.2 3v10"/><path d="M13 3.4 6.4 8l6.6 4.6z"/></svg></button><button id="nowpRep" title="單曲循環"><svg viewBox="0 0 16 16"><path d="M3 7.2V6.4a2.4 2.4 0 0 1 2.4-2.4h7.2"/><path d="m10.8 2.2 1.9 1.8-1.9 1.8"/><path d="M13 8.8v.8a2.4 2.4 0 0 1-2.4 2.4H3.4"/><path d="m5.2 13.8-1.9-1.8 1.9-1.8"/><text id="nowpRep1" x="8" y="10.6" text-anchor="middle">1</text></svg></button><button id="nowpNext" title="下一首"><svg viewBox="0 0 16 16"><path d="M12.8 3v10"/><path d="M3 3.4 9.6 8 3 12.6z"/></svg></button><button id="nowpVid" aria-label="變回影片"><svg viewBox="0 0 16 16"><rect x="1.8" y="3.2" width="12.4" height="9.6" rx="2"/><path d="M6.8 6v4l3.4-2z"/></svg></button></div></div>
   <div class="meta"><div class="t" id="nowpT"></div><div class="a" id="nowpA"></div><div class="al" id="nowpAl"></div></div>
   <label class="vol" id="nowpVolBox" title="音樂音量（JARVIS 說話時會自動調小）"><span id="nowpVolNum">50</span><input type="range" class="gl" id="nowpVol" min="0" max="100" step="1" value="50"><span id="nowpVolIcon">🔉</span></label>
 </div>
@@ -697,6 +711,7 @@ if (/Android|iPhone|iPod|Mobile/i.test(navigator.userAgent) && !/[?&]desktop/.te
   <button type="button" id="attBtn" title="附加檔案，什麼類型都可以，單檔 20 MB 以內（也可以直接拖進來或貼上）。Jarvis 讀不了的（MIDI、音檔、壓縮檔…）會存到伺服器給 session 用"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
   <input type="file" id="attFile" multiple hidden>
   <textarea id="cmdInput" rows="1" placeholder="對 Jarvis 下指令…（Enter 送出、Ctrl+Enter 換行、/ 選技能和指令）"></textarea>
+  <button type="button" id="orbBtn" class="orb" aria-label="按住說話：放開後字會填進輸入框，不會自動送出"><canvas width="168" height="168"></canvas></button>
   <button type="button" id="whoBtn" class="tts" title="一鍵切換：現在跟誰講（Jarvis／Rebekah）。也可以按住 Alt+J／Alt+K 講話，放開送出" style="width:auto;padding:0 12px;font:700 12px var(--scifi);letter-spacing:.08em">JARVIS</button>
   <button type="button" id="ttsBtn" class="tts" title="自動朗讀 Jarvis 的回覆"></button>
   <button type="button" id="gestBtn" class="tts off" title="手勢控制（點一下切換：關 → 介面 → 桌面）。左手移動游標；右手：捏食指＝左鍵、捏中指＝右鍵、握拳＝拖曳、伸兩指上下＝捲動、往右揮＝上一頁、往左揮＝下一頁；兩手捏住拉開／靠近＝縮放"><svg viewBox="0 0 24 24"><path d="M7 12.6V6.4a1.4 1.4 0 0 1 2.8 0V11M9.8 11V4.6a1.4 1.4 0 0 1 2.8 0V11M12.6 11V5.4a1.4 1.4 0 0 1 2.8 0v6.1M15.4 11.5V7.6a1.4 1.4 0 0 1 2.8 0v6.9c0 4-2.4 6.7-6 6.7-2.7 0-4.3-1.2-5.7-3.5l-2.7-4.3a1.4 1.4 0 0 1 2.3-1.5L7 13.2"/></svg></button>
@@ -774,27 +789,31 @@ try { if (localStorage.getItem("jarvis_mercury") === "on") document.documentElem
   let id = 0, last = 0, pending = false;
   const pump = (t) => {
     if (t - last < 31) { raf(pump); return; }
+    const gap = last ? t - last : 0, t0 = performance.now();
     last = t; pending = false;
     const run = [...cbs.values()]; cbs.clear();
     for (const cb of run) { try { cb(t); } catch (e) { console.error(e); } }
+    const js = performance.now() - t0, F = window._ft || (window._ft = { n: 0, gap: 0, js: 0, mg: 0, mj: 0 });   // 每一格隔多久、程式跑多久（拖曳球體的回報在用）
+    F.n++; F.gap += gap; F.js += js; if (gap > F.mg) F.mg = gap; if (js > F.mj) F.mj = js;
   };
   window.requestAnimationFrame = (cb) => { cbs.set(++id, cb); if (!pending) { pending = true; raf(pump); } return id; };
   window.cancelAnimationFrame = (i) => { cbs.delete(i); };
 })();
 </script>
 <script src="/ui/vendor/force-graph.min.js"></script>
-<script src="/ui/vendor/gesture.js?v=15"></script>
+<script src="/ui/vendor/gesture.js?v=18"></script>
 <script src="/ui/vendor/song.js?v=1"></script>
 <script src="/ui/vendor/entity.js?v=25"></script>
 <script src="/ui/vendor/web.js?v=10"></script>
-<script src="/ui/vendor/sesslist.js?v=6"></script>
-<script src="/ui/vendor/newsess.js?v=7"></script>
-<script src="/ui/vendor/sesschat.js?v=20"></script>
+<script src="/ui/vendor/sesslist.js?v=8"></script>
+<script src="/ui/vendor/newsess.js?v=9"></script>
+<script src="/ui/vendor/sesschat.js?v=28"></script>
 <script src="/ui/vendor/worktrees.js?v=4"></script>
 <script src="/ui/vendor/skills.js?v=5"></script>
 <script src="/ui/vendor/winpick.js?v=5"></script>
-<script src="/ui/vendor/mcp.js?v=2"></script>
-<script src="/ui/vendor/projects.js?v=16" onerror="document.getElementById('projList').textContent='介面剛更新，重新整理一次就好'"></script>
+<script src="/ui/vendor/mcp.js?v=3"></script>
+<script src="/ui/vendor/autook.js?v=2"></script>
+<script src="/ui/vendor/projects.js?v=17" onerror="document.getElementById('projList').textContent='介面剛更新，重新整理一次就好'"></script>
 <script src="/ui/vendor/eventemitter3.umd.min.js"></script>
 <script>window.eventemitter3 = window.EventEmitter3;</script>
 <script src="/ui/vendor/retell-client-js-sdk.umd.js"></script>
@@ -975,7 +994,7 @@ let fitted = false;
 // 節點少的時候 zoomToFit 會放大過頭，被兩側面板擋住 → 最多放大到 1.4 倍
 // 節點圖是全螢幕的，但右邊有 JARVIS 圓環和聊天紀錄：把節點放進左邊的空白區
 // 節點圖可以用的空白區：把畫面上看得到的框（面板、圓環、時鐘、輸入框…）都當成障礙物，找出最大的一塊正方形空白
-const FREE_SKIP = new Set(["graph", "wtp", "prjp", "sklp", "filebox", "filetoast", "demo", "layHint", "nsp", "scp", "vpick", "wpk", "mcpp", "setp"]);
+const FREE_SKIP = new Set(["graph", "wtp", "prjp", "sklp", "filebox", "filetoast", "demo", "layHint", "nsp", "scp", "vpick", "wpk", "mcpp", "setp", "ytp"]);
 function freeArea() {
   try {
     const W = innerWidth, H = innerHeight, C = 16, cols = Math.ceil(W / C), rows = Math.ceil(H / C), occ = new Uint8Array(cols * rows);
@@ -1144,15 +1163,38 @@ const SPHERE = (() => {
   // 左鍵拖曳：轉動球；右鍵拖曳或 Shift＋左鍵拖曳：移動球的位置（按 Fit 回到自動擺放）；滾輪：放大縮小
   let manual = false, spinY = 0, spinP = 0;   // spin：拖曳的轉速（弧度／秒），放開後當慣性
   el.addEventListener("contextmenu", (e) => { if (on) e.preventDefault(); }, true);
+  // 量拖曳球體順不順（主人的 Mac 上一開始會卡一秒才轉）：每次拖完把時間送到 server 的 log，一頁最多送 8 次。只有時間和畫面大小，沒有內容
+  const DP = (() => {
+    let d = null, sent = 0, prev = null;
+    const take = () => { const f = window._ft; window._ft = null; return f; };
+    const fmt = (f) => (f && f.n ? `${f.n}格 間隔${Math.round(f.gap / f.n)}(最長${Math.round(f.mg)}) 程式${Math.round(f.js / f.n)}(最長${Math.round(f.mj)})ms` : "沒有畫面");
+    const late = (e) => Math.max(0, Math.round(performance.now() - e.timeStamp));   // 事件發生到程式收到，隔了多久
+    setInterval(() => { if (!d) prev = take(); }, 2000);
+    return {
+      down(e) { const cur = take(); d = { t: performance.now(), late: late(e), before: cur && cur.n > 5 ? cur : prev || cur, n: 0, t1: 0, late1: 0, worst: 0, tr: 0 }; },
+      move(e) { if (!d) return; const l = late(e); d.n++; if (!d.t1) { d.t1 = performance.now(); d.late1 = l; } if (l > d.worst) d.worst = l; },
+      rot() { if (d && !d.tr) d.tr = performance.now(); },
+      up() {
+        const x = d; d = null; const during = take();
+        if (!x || !x.tr || sent >= 8) return;
+        sent++;
+        const ua = navigator.userAgent, r = (v) => Math.round(v - x.t);
+        const text = `拖球：按下晚${x.late}ms 第一個移動+${r(x.t1)}ms(晚${x.late1}) 開始轉+${r(x.tr)}ms 移動${x.n}個(最晚${x.worst}) 共${r(performance.now())}ms｜拖之前 ${fmt(x.before)}｜拖的時候 ${fmt(during)}｜${innerWidth}x${innerHeight}@${devicePixelRatio} ${window.pywebview ? "app" : "瀏覽器"} ${/Chrome|Edg/.test(ua) ? "Chromium" : /AppleWebKit/.test(ua) ? "WebKit" : "其他"}${/Mac/.test(ua) ? " Mac" : ""}`;
+        fetch("/api/uilog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => {});
+      },
+    };
+  })();
   el.addEventListener("pointerdown", (e) => {
     if (!on || (e.button !== 0 && e.button !== 2)) return;
     drag = { x: e.clientX, y: e.clientY, moved: false, move: e.button === 2 || e.shiftKey, t: performance.now() }; spinY = spinP = 0;
+    DP.down(e);
   }, true);
   addEventListener("pointermove", (e) => {
     if (!drag) return;
+    DP.move(e);
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag.moved = true; drag.x = e.clientX; drag.y = e.clientY;
+    drag.moved = true; drag.x = e.clientX; drag.y = e.clientY; DP.rot();
     if (drag.move) { const k = G.zoom(), c = G.centerAt(); G.centerAt(c.x - dx / k, c.y - dy / k); manual = true; }
     else {
       M = rotM(1, -dy * 0.006, rotM(0, -dx * 0.006, M));   // 上下左右都能轉，沒有角度限制
@@ -1167,6 +1209,7 @@ const SPHERE = (() => {
       if (drag.move) spinY = spinP = 0;
       else { const still = performance.now() - drag.t, k = Math.exp(-still / 500); spinY = Math.max(-6, Math.min(6, spinY * k)); spinP = Math.max(-4, Math.min(4, spinP * k)); }   // 停住很久才放開：轉得比較少
     } else spinY = spinP = 0;
+    if (drag) DP.up();
     drag = null;
   }, true);
   el.addEventListener("wheel", () => { if (on) manual = true; }, { passive: true, capture: true });
@@ -1447,7 +1490,9 @@ const ICO = {
   alert: svgI('<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
   work: svgI('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>'), pencil: svgI('<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
   send: svgI('<path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/>'),
-  x: svgI('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'), plus: svgI('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'),
+  x: svgI('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
+  arch: svgI('<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><line x1="10" y1="12" x2="14" y2="12"/>'),
+  unarch: svgI('<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h2"/><path d="M20 8v11a2 2 0 0 1-2 2h-2"/><polyline points="9 15 12 12 15 15"/><line x1="12" y1="12" x2="12" y2="21"/>'), plus: svgI('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'),
   pin: svgI('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>'), rainp: svgI('<path d="M22 12a10 10 0 0 0-20 0z"/><path d="M12 12v7a2.5 2.5 0 0 0 5 0"/>'),
   vol: svgI('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'),
   mute: svgI('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>'),
@@ -1565,7 +1610,12 @@ function renderApprovals() {
       b.onclick = () => answer(a.req_id, i); b.dataset.i = i;
       btns.append(b);
     });
-    card.append(btns); apprCards.set(a.req_id, card); box.append(card);
+    if (a.always) {   // 同一類同意一次（主人 2026-12-26）：這一顆＝執行，而且這一類以後不再問。只有按這一顆、或明講「以後不用再問」才算；設定最下面可以收回
+      const b = el("button", "alw", "執行，以後不用再問"); b.insertAdjacentHTML("afterbegin", ICO.check + " ");
+      b.onclick = () => answer(a.req_id, a.options.length); b.dataset.i = a.options.length; btns.append(b);
+    }
+    card.append(btns); if (a.always) card.append(el("div", "hint", "「以後不用再問」只算這一類：" + a.always));
+    apprCards.set(a.req_id, card); box.append(card);
     const t = card.querySelector("textarea"); if (t) t.dispatchEvent(new Event("input"));   // 依內容長短調高度
   }
   placeAppr();
@@ -1612,7 +1662,7 @@ function apprEditor(a, card) {
 const placeAppr = () => { if (window.WIN) WIN.place("approvals"); };   // 位置和大小由 WIN 管（檔案最後面）
 
 async function answer(req_id, index) {
-  if (DEMO) { handle({ type: "approval_done", req_id, answer: pending.get(req_id).options[index], t: Date.now() / 1000 }); return; }
+  if (DEMO) { handle({ type: "approval_done", req_id, answer: pending.get(req_id).options[index] || "執行，這一類以後不用再問", t: Date.now() / 1000 }); return; }
   const r = await fetch("/api/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ req_id, index, ...apprText(req_id) }) });
   if (r.status === 400) { const c = apprCards.get(req_id); if (c) { c.querySelector(".er")?.remove(); c.append(el("div", "er", "沒有送出：" + ((await r.json().catch(() => ({}))).detail || "內容有問題"))); } return; }
   if (!r.ok) { pending.delete(req_id); renderApprovals(); }
@@ -2219,13 +2269,15 @@ async function answerAloud(text) {
   try { r = await fetch("/api/approve", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ req_id: a.req_id, say: text, ...apprText(a.req_id) }) }); } catch {}
   if (r && r.ok) {  // 先應一聲；接下來的結果會由大腦的回覆念出來
     if (apprAsk === a) apprAsk = null;
-    setPhase("thinking"); speak(speechLang === "en" ? "Very good, sir." : "好的。");
+    setPhase("thinking");
+    let j = {}; try { j = await r.json(); } catch {}
+    if (!j.said) speak(speechLang === "en" ? "Very good, sir." : "好的。");   // said：他講的不是好或不要，Jarvis 會直接回他那句話
     return true;
   }
   if (r && r.status === 422 && a.tries < 2) {  // 聽不出是好還是不要：再問，最多兩次
     a.tries++;
     setPhase("thinking");
-    speak(speechLang === "en" ? "Sorry, sir, is that a yes or a no?" : "抱歉，是要還是不要？");
+    speak(speechLang === "en" ? "Sorry, sir, I didn't catch that." : "抱歉，我沒聽清楚。");
     return true;
   }
   if (!(r && r.status === 422) && apprAsk === a) apprAsk = null;   // 卡片還在：之後說「好」還是算數
@@ -2510,6 +2562,30 @@ function renderAsr() {
 $("asrChip").addEventListener("click", () => { const c = $("asrcard"); c.hidden = !c.hidden; renderAsr(); if (!c.hidden) loadAsr(); });
 $("asrClose").addEventListener("click", () => { $("asrcard").hidden = true; });
 loadAsr();
+// ---------- 語音在哪裡跑：SETTINGS 的按鈕，點一下在「本機」和「server 的顯示卡」之間切換（不用重啟）----------
+(() => {
+  const btn = $("vpBtn"), lab = btn.querySelector("span"); let st = null, timer = null;
+  const show = () => {
+    if (!st || !st.hosts) return;
+    btn.hidden = !st.hosts.length;                       // 沒有可以跑的主機：不顯示
+    const far = st.place === "server";
+    lab.textContent = "語音：" + (!far ? "本機" : st.state === "ready" ? st.host : "準備中");   // 主人：真的切過去才寫主機名，連不上會自己重試
+    btn.classList.toggle("on", far && st.state === "ready");
+    clearTimeout(timer); if (far && st.state !== "ready") timer = setTimeout(load, st.state === "down" ? 15000 : 2000);
+  };
+  const load = async () => { try { const r = await fetch("/api/voice/place"); if (r.ok) st = await r.json(); } catch {} show(); };
+  btn.addEventListener("click", async () => {
+    if (!st || !st.hosts) return;
+    try {
+      const r = await fetch("/api/voice/place", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ place: st.place === "server" ? "local" : "server" }) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) feedNote("error", "換不了：" + (d.detail || r.status)); else st = d;
+    } catch (err) { feedNote("error", "換不了：" + (err.message || err)); }
+    show(); loadAsr();
+  });
+  $("gearBtn").addEventListener("click", load);   // 打開設定時看一次現在的狀況（那台可能中途斷了）
+  load();
+})();
 // ---------- Gemini 模型（ask_gem）：圓環選單的 GEMINI，點了跳清單，選了就生效、重開也記得 ----------
 (() => {
   const chip = $("gemChip"); let st = null, box = null;
@@ -2880,27 +2956,44 @@ function spAgo(ms) {
 }
 function renderSess(items) {
   const busy = items.filter((x) => ["working", "waiting", "asking", "blocked", "stuck"].includes(x.state)).length;
-  $("spN").textContent = items.length ? `${busy} / ${items.length} active` : "";
-  $("spList").innerHTML = !items.length ? '<div class="na">沒有偵測到 Claude session（每 30 秒更新）</div>' : items.map((x) => {
+  $("spN").textContent = items.length ? `${busy} / ${items.length}` : ""; $("spN").title = items.length ? `${busy} 個在工作或等你，共 ${items.length} 個` : "";
+  $("spList").innerHTML = (!items.length ? '<div class="na">沒有偵測到 Claude session（每 30 秒更新）</div>' : items.map((x) => {
     const [lb, col, zh] = SP[x.state] || [x.state, "#888", x.state];
     const pulse = ["working", "waiting", "asking", "blocked", "stuck"].includes(x.state) ? " pulse" : "";
     return `<div class="s" data-id="${spEsc(x.id)}" data-g="s" title="${spEsc(x.host + "  " + x.cwd)}"><span class="st${pulse}" data-s="${spEsc(x.state)}" style="color:${col};border-color:${col}" title="${zh}">${lb}</span>`
-      + `<span class="nm">${spEsc(x.name)}</span><button type="button" class="sdel" title="刪除這個 session" aria-label="刪除">${ICO.x}</button><span class="h">${[spEsc(x.host), x.kind === "bg" ? "背景" : "", x.followed ? "追蹤中" : "", `${zh} ${spAgo(x.since)}`].filter(Boolean).map((t, i, a) => `<span>${t}${i < a.length - 1 ? " ·" : ""}</span>`).join(" ")} ${modelChip(x.model)} ${tokChip(x.tok)}${window.WT && WT.of(x) ? WT.badge(WT.of(x)) : ""}</span>`
+      + `<span class="nm">${spEsc(x.name)}</span><span class="sbt">${sessArcBtn(x, x.archived)}<button type="button" class="sdel" aria-label="刪除">${ICO.x}</button></span><span class="h">${[(x.ah != null && window.CHAT && CHAT.acctDot ? CHAT.acctDot(x.ah) : "") + spEsc(x.host), x.kind === "bg" ? "背景" : "", x.followed ? "追蹤中" : "", `${zh} ${spAgo(x.since)}`].filter(Boolean).map((t, i, a) => `<span>${t}${i < a.length - 1 ? " ·" : ""}</span>`).join(" ")} ${modelChip(x.model)} ${tokChip(x.tok)}${window.WT && WT.of(x) ? WT.badge(WT.of(x)) : ""}</span>`
       + (x.detail ? `<div class="dt" title="${spEsc(x.detail)}">${spEsc(plainLine(x.detail))}</div>` : "") + "</div>";
-  }).join("");
+  }).join("")) + (!sessArch.length ? "" : `<button type="button" class="sarcT" aria-expanded="${sessArchOpen}">${ICO.chev}已封存 ${sessArch.length}</button>` + (!sessArchOpen ? "" : sessArch.map((x) => {
+    const [lb, col, zh] = SP[x.state] || [x.state, "#888", x.state];   // 封存的：不能拖、點了不開對話，只有復原
+    return `<div class="s arc"><span class="st" style="color:${col};border-color:${col}">${lb}</span><span class="nm">${spEsc(x.name)}</span><span class="sbt">${sessArcBtn(x, true)}</span>`
+      + `<span class="h">${[spEsc(x.host), x.kind === "bg" ? "背景" : "", `${zh} ${spAgo(x.since)}`].filter(Boolean).map((t, i, a) => `<span>${t}${i < a.length - 1 ? " ·" : ""}</span>`).join(" ")} ${modelChip(x.model)}</span></div>`;
+  }).join("")));
 }
-let sessItems = [];
+const sessArcBtn = (x, res) => `<button type="button" class="sarc" data-arc="${spEsc(x.id)}"${res ? " data-res" : ""} aria-label="${res ? "從封存復原" : "封存"}">${res ? ICO.unarch : ICO.arch}</button>`;
+let sessItems = [], sessArch = [], sessArchOpen = false;   // sessArch：主人封存起來的 session（清單最下面「已封存」，點開可以復原）
 const sessUI = sessList($("spList"), { api: "/api/sessions/board", get: () => sessItems, reload: () => loadSess(), alert: (t) => feedNote("error", t) });
 $("spAuto").onclick = (e) => { e.stopPropagation(); sessUI.auto(); };
+$("spList").addEventListener("click", (e) => { if (e.target.closest(".sarcT")) { sessArchOpen = !sessArchOpen; renderSess(sessItems); } });
 async function loadSess() {
   try {
     const r = await fetch("/api/sessions/board"); if (!r.ok) return;
     const j = await r.json(); if (sessUI.dragging) return;  // 拖到一半不要重畫
-    sessItems = j.items || []; $("spAuto").hidden = !j.custom; renderSess(sessItems);
+    sessItems = j.items || []; sessArch = j.archived || []; { const b = $("spAuto"); b.setAttribute("aria-pressed", String(!j.custom)); b.title = j.custom ? "現在是你自己拖的順序。按一下改回照狀態自動排" : "正在照狀態自動排：等你的 → 工作中 → 做完 → 其他。拖動一列就改用你的順序"; } renderSess(sessItems);
   } catch {}
 }
 loadSess(); setInterval(loadSess, 10000);
 if (window.CHAT) Object.assign(CHAT, { states: SP, row: (id) => sessItems.find((x) => x.id === id), rec: (on) => { window.sessTalk = on; if (on) stopSpeaking(); } });   // 點一列＝打開它的對話視窗
+// 輸入列的光球（JARVIS 按鈕左邊）：按住說話，放開後字填進輸入框，不自動送出，要送自己按 Enter（主人 2026-12-29）。跟 session 視窗同一顆（sesschat.js 的 voiceOrb）
+if (window.CHAT && CHAT.orb) {
+  const I = $("cmdInput"); let ph = null, cur = "", ht = 0;   // 狀態寫在輸入框的提示文字上（框裡有字就看不到，看光球）；說完 4 秒收掉
+  const hint = (t) => {
+    clearTimeout(ht); if (!t) { if (ph !== null && I.placeholder === cur) I.placeholder = ph; ph = null; return; }   // 中途切過 Jarvis／Rebekah：提示文字已經換成新的，不要蓋回舊的
+    if (ph === null || I.placeholder !== cur) ph = I.placeholder; I.placeholder = cur = t; ht = setTimeout(function f() { if (vo.busy) ht = setTimeout(f, 1000); else hint(); }, 4000);
+  };
+  const vo = CHAT.orb($("orbBtn"), { hint, err: (t) => { if (t) feedNote("error", t); }, listen: "正在聽，放開就填進來（不會自動送出）", busy: () => hudStatus === "thinking" || hudStatus === "working",
+    text(t) { I.value = (I.value.trim() ? I.value.trim() + " " : "") + t; I.dispatchEvent(new Event("input", { bubbles: true })); I.focus(); I.selectionStart = I.selectionEnd = I.value.length; } });
+  vo.draw();
+}
 if (window.NEWS && !DEMO) NEWS.button($("spAuto").parentNode, $("spWt"), () => loadSess());
 if (window.SKL) { SKL.alert = (t) => feedNote("error", t); $("sklBtn").onclick = SKL.open; }
 if (window.WPK) $("wpkBtn").onclick = WPK.toggle;
@@ -2909,7 +3002,7 @@ if (window.PRJ && window.NEWS && NEWS.project && !DEMO) NEWS.project($("projAuto
 if (window.PRJ && !DEMO) PRJ.start({ states: SP, ago: spAgo, alert: (t) => feedNote("error", t) });
 // 獨立分支（git worktree）：SESSIONS 上的「+12 −3」和 WORKTREES 按鈕，點了打開面板（vendor/worktrees.js）
 if (window.WT) {
-  WT.onChange = (it) => { $("spWt").hidden = !it.length; $("spWt").innerHTML = WT.icon + "WORKTREES " + it.length; if (!sessUI.dragging) renderSess(sessItems); };
+  WT.onChange = (it) => { $("spWt").hidden = !it.length; $("spWt").innerHTML = WT.icon + it.length; $("spWt").setAttribute("aria-label", "WORKTREES " + it.length); if (!sessUI.dragging) renderSess(sessItems); };
   $("spWt").onclick = (e) => { e.stopPropagation(); WT.open(); };
   $("spList").addEventListener("click", (e) => { const b = e.target.closest(".swt"); if (b) { e.stopPropagation(); WT.open(b.dataset.p); } });
   const wtLoad = () => { if (!DEMO && document.visibilityState !== "hidden") WT.load().catch(() => {}); };
@@ -3028,6 +3121,7 @@ function handle(ev, fresh = true) {
   }
   if (fresh && ev.type === "file_show") onFileShow(ev);
   if (ev.type === "skills_show") { if (fresh && window.SKL) SKL.open(); return; }
+  if (ev.type === "youtube") { if (fresh && ev.target === myDev && window.YTP) YTP.act(ev); return; }
   if (ev.type === "worktree_show") { if (fresh && window.WT) WT.open(ev.path); return; }
   if (fresh && ev.type === "song_listen") { if (ev.target === myDev && window.songListen) songListen(ev, "/", (t) => feedNote("notice", "🎵 " + t)); return; }
   if (ev.type === "model") { brainLast = ev.model; if (ev.mode) brainMode = ev.mode; renderModel(); return; }
@@ -3211,6 +3305,7 @@ function resumeSpeaking() {
 }
 
 // 切成短句：第一句很快就能開始念，後面的邊播邊合成
+const cut160 = (x) => { const o = []; while (x.length > 160) { const i = x.lastIndexOf(" ", 160), n = i > 96 ? i : 160; o.push(x.slice(0, n)); x = x.slice(n).trimStart(); } if (x) o.push(x); return o; };   // 切在空白上，不把英文單字切成兩半（firstline.py 的 _cut160 是同一套）
 function sentences(text) {
   const parts = speakable(text).split(/(?<=[。！？!?；;\n])|(?<=\.)(?<!\b(?:Dr|Mr|Ms|Mrs|St|vs|No|e\.g|i\.e)\.)(?=\s)/).map((x) => x.trim()).filter(Boolean);
   // 跟 server 一樣的判斷：沒有中文字、有英文 → 英文聲音（Lewis）。不同語言的句子不合併
@@ -3221,7 +3316,7 @@ function sentences(text) {
     if (last && isEn(last) === isEn(p) && (last.length < (out.length === 1 ? 6 : 14) || p.length < 4) && last.length + p.length < 120) out[out.length - 1] += (isEn(p) ? " " : "") + p;
     else out.push(p);
   }
-  return out.flatMap((x) => x.match(/[\s\S]{1,160}/g));
+  return out.flatMap(cut160);
 }
 
 // 合成大約是播放的 3 倍快：下一段的長度不要超過這一段的 2.5 倍，不然前一段念完了下一段還沒合成好（會頓一下）。
@@ -3581,7 +3676,7 @@ const hasFiles = (e) => e.dataTransfer && Array.from(e.dataTransfer.types || [])
 window.addEventListener("dragenter", (e) => { if (hasFiles(e)) { dragDepth++; $("cmd").classList.add("drop"); } });
 window.addEventListener("dragleave", (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; $("cmd").classList.remove("drop"); } });
 window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
-window.addEventListener("drop", (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth = 0; $("cmd").classList.remove("drop"); addFiles(e.dataTransfer.files); });
+window.addEventListener("drop", (e) => { if (!hasFiles(e)) return; const taken = e.defaultPrevented; e.preventDefault(); dragDepth = 0; $("cmd").classList.remove("drop"); if (!taken) addFiles(e.dataTransfer.files); });   // taken：拖到 session 視窗裡，那個視窗已經收了
 
 // ---------- 輸入框：Enter 送出、Ctrl+Enter 換行（多行會自動長高）、Tab 補全斜線指令 ----------
 const SLASH_CMDS = [
@@ -3593,9 +3688,14 @@ const SLASH_CMDS = [
   ["/memory", "看長期記憶"],
   ["/cancel", "停下還沒處理完的訊息"],
   ["/model", "看／切換大腦模型（/model auto｜haiku｜sonnet｜opus｜qwen｜mistral）"],
+  ["/spotify play", "用 Spotify 放歌（/spotify play 歌名）"],
+  ["/yt play", "用 YouTube 放（/yt play 歌名），只有 Windows 桌面程式有"],
+  ["/yt cd", "YouTube 影片變成 CD，歌繼續（/yt video 變回影片）"],
+  ["/yt", "打開 YouTube，回到你的首頁"],
   ["/snake", "貪食蛇（方向鍵、Esc 關閉）"],
   ["/skills", "看全部 skill，設定哪些預設開啟"],
   ["/windows", "選主畫面要顯示哪些框（右下的「視窗」也可以）"],
+  ["/approvals", "看哪些動作選過「以後不用再問」，可以收回（在設定最下面）"],
   ["/mcp", "外部工具（MCP）：看清單、新增、開關、刪除"],
   ["/report", "把遇到的問題直接傳給開發 JARVIS 的 session（可以附截圖）"],
   ["/path", "最近的檔案存在哪（/path 關鍵字 只找符合的）"],
@@ -3664,7 +3764,7 @@ function slashMenu(keep) {
 }
 function slashPick(i) {
   const h = slashHits[i]; if (!h) return;
-  const t = $("cmdInput"); t.value = h[0] + (h[2] || ["/model", "/report", "/path"].includes(h[0]) ? " " : ""); t.focus(); t.selectionStart = t.selectionEnd = t.value.length;
+  const t = $("cmdInput"); t.value = h[0] + (h[2] || ["/model", "/report", "/path", "/spotify play", "/yt play"].includes(h[0]) ? " " : ""); t.focus(); t.selectionStart = t.selectionEnd = t.value.length;
   slashBox.hidden = true; slashHits = []; autoGrowCmd();
 }
 function autoGrowCmd() {
@@ -3724,6 +3824,7 @@ $("cmd").addEventListener("submit", async (e) => {
   const uiCmd = !atts.length && UI_CMDS[text.toLowerCase().replace(/^／/, "/")];
   if (uiCmd) { $("cmdInput").value = ""; autoGrowCmd(); slashBox.hidden = true; uiCmd(); return; }
   if (/^[/／]windows?$/i.test(text) && !atts.length && window.WPK) { $("cmdInput").value = ""; autoGrowCmd(); WPK.open(); return; }
+  if (/^[/／]approvals?$/i.test(text) && !atts.length && window.AOK) { $("cmdInput").value = ""; autoGrowCmd(); slashBox.hidden = true; AOK.open(); return; }
   if (/^\/snake$/i.test(text) && !atts.length) { $("cmdInput").value = ""; autoGrowCmd(); SNAKE.open(); return; }
   if (DEMO) { $("cmdInput").value = ""; autoGrowCmd(); atts = []; renderAtts(); demoCommand(text || "📎"); return; }
   sending = true; lastSendAt = Date.now();
@@ -3755,7 +3856,9 @@ let spDucked = false, spVolTimer = null;
 // 只在 JARVIS 自己開口（念回覆、網頁通話中）時壓低。主人要求（2026-12-16）：輪到主人說話、或聽到環境音時不壓
 function jarvisTalking() { return !!(speakingNow || held || (active && active.voice)); }
 function applyVol() {
-  if (spPlayer) spPlayer.setVolume(Math.max(0, Math.min(1, spDucked ? spVol * DUCK : spVol))).catch(() => {});
+  const v = Math.max(0, Math.min(1, spDucked ? spVol * DUCK : spVol));
+  if (spPlayer) spPlayer.setVolume(v).catch(() => {});
+  if (window.YTP?.on) YTP.setVolume(v);
 }
 function renderVol() {
   const pct = Math.round(spVol * 100);
@@ -3766,7 +3869,7 @@ function setVol(v, remote = true) {
   spVol = Math.max(0, Math.min(1, v));
   try { localStorage.setItem("jarvis_music_vol", String(spVol)); } catch {}
   renderVol();
-  if (spLocal || !remote) { applyVol(); return; }
+  if (spLocal || window.YTP?.on || !remote) { applyVol(); return; }
   clearTimeout(spVolTimer);  // 別台裝置在播：請 JARVIS 調那台的音量（拖的時候不要每一格都送）
   spVolTimer = setTimeout(() => fetch("/api/spotify/volume", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ volume: Math.round(spVol * 100) }) }).catch(() => {}), 350);
@@ -3775,8 +3878,11 @@ setInterval(() => {
   const d = jarvisTalking();
   if (d === spDucked) return;
   spDucked = d; $("nowp").classList.toggle("ducked", d);
-  if (spLocal) applyVol();
+  if (spLocal || window.YTP?.on) applyVol();
 }, 250);
+// CD 上的按鈕現在控制誰：YouTube 變成 CD 時是它（vendor/deskapp.js，方法跟 spPlayer 一樣），不然是這個頁面的 Spotify；都不是就請 JARVIS 代辦
+const cdP = () => (window.YTP?.cd ? YTP : spLocal ? spPlayer : null);
+let spNow = null;   // Spotify 最後的樣子：YouTube 變回影片時還給它
 // CD 底下的按鈕：上一首／單曲循環／下一首
 let spRepeat = "off", repSetAt = 0;
 function setRep(mode) {
@@ -3795,7 +3901,9 @@ async function spControl(action, value) {
   } catch { return false; }
 }
 function showNow(n) {
-  const box = $("nowp");
+  const box = $("nowp"), yt = !!(n && n.yt);
+  if (!yt) { spNow = n; if (window.YTP?.cd) return; }
+  box.classList.toggle("yt", yt);
   if (!n || !n.name) { const was = !box.hidden; box.hidden = true; box.classList.remove("playing"); if (was) placeNow(); return; }
   $("nowpT").textContent = n.name; $("nowpA").textContent = n.artists || ""; $("nowpAl").textContent = n.album || "";
   const url = n.image ? `url("${String(n.image).replace(/["\\]/g, "")}")` : "";
@@ -3886,7 +3994,8 @@ function initSpotify() {
     spPlayer.addListener("not_ready", () => { spStatus("not_ready"); spReport(true); spDevice = null; clearInterval(spBeat); spChip("♫ 離線", true); });
     spPlayer.addListener("player_state_changed", (st) => {
       const t = st && st.track_window && st.track_window.current_track;
-      spLocal = !!t; window.musicOn = !!t && !st.paused;  // 喚醒偵測的紀錄會標上有沒有在播音樂
+      if (t && !st.paused && window.YTP?.on) YTP.yield();
+      spLocal = !!t; window.musicOn = !!t && !st.paused || !!window.YTP?.playing;  // 喚醒偵測的紀錄會標上有沒有在播音樂
       if (!t) { spChip("♫ READY"); showNow(null); return; }
       const artists = (t.artists || []).map((a) => a.name).join(", ");
       const imgs = (t.album && t.album.images) || [];
@@ -3918,20 +4027,21 @@ $("nowpVol").addEventListener("input", (e) => { e.target.style.setProperty("--p"
 for (const ev of ["click", "pointerdown", "dblclick"]) $("nowpVolBox").addEventListener(ev, (e) => e.stopPropagation());
 $("nowpCtl").addEventListener("click", (e) => e.stopPropagation());  // 按鈕不算「點卡片＝播放／暫停」
 $("nowpPrev").onclick = async () => {
-  if (spPlayer && spLocal) { spPlayer.activateElement(); spPlayer.previousTrack().catch(() => {}); return; }
+  const p = cdP(); if (p) { p.activateElement(); p.previousTrack().catch(() => {}); return; }
   if (await spControl("previous")) setTimeout(pollNow, 700);
 };
 $("nowpNext").onclick = async () => {
-  if (spPlayer && spLocal) { spPlayer.activateElement(); spPlayer.nextTrack().catch(() => {}); return; }
+  const p = cdP(); if (p) { p.activateElement(); p.nextTrack().catch(() => {}); return; }
   if (await spControl("next")) setTimeout(pollNow, 700);
 };
 $("nowpRep").onclick = async () => {
   const want = spRepeat === "track" ? "off" : "track", was = spRepeat;
+  if (window.YTP?.cd) { YTP.repeat(want === "track"); return; }
   setRep(want); repSetAt = Date.now();  // 先變色，失敗再改回來
   if (!(await spControl(want === "track" ? "repeat_one" : "repeat_off"))) { repSetAt = 0; setRep(was); }
 };
 $("nowp").addEventListener("click", async () => {
-  if (spPlayer && spLocal) { spPlayer.activateElement(); spPlayer.togglePlay().catch(() => {}); return; }
+  const p = cdP(); if (p) { p.activateElement(); p.togglePlay().catch(() => {}); return; }
   const playing = $("nowp").classList.contains("playing");  // 別台裝置在播：請 JARVIS 代為暫停／繼續
   await fetch("/api/spotify/toggle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pause: playing }) }).catch(() => {});
   setTimeout(pollNow, 700);
@@ -3974,7 +4084,7 @@ $("nowpCd").addEventListener("pointerdown", async (e) => {
   cd.setPointerCapture(e.pointerId);
   const s = scr;
   try {  // 先拿到目前播放位置
-    if (spPlayer && spLocal) { const st = await spPlayer.getCurrentState(); if (st) { s.pos = st.position; s.dur = st.duration; } }
+    const p = cdP(); if (p) { const st = await p.getCurrentState(); if (st) { s.pos = st.position; s.dur = st.duration; } }
     else { const r = await fetch("/api/spotify/now"); const n = r.ok ? await r.json() : {}; if (n.length_s) { s.pos = n.progress_s * 1000; s.dur = n.length_s * 1000; } }
   } catch {}
 });
@@ -3990,7 +4100,7 @@ $("nowpCd").addEventListener("pointermove", (e) => {
     s.on = true; const cd = $("nowpCd"); cd.classList.add("scrub"); cd.style.animation = "none";
     s.al = $("nowpAl").textContent;
     try { scrSound().ctx.resume(); } catch {}
-    if (spPlayer && spLocal) spPlayer.setVolume(spVol * 0.08).catch(() => {});  // 轉的時候音樂先壓小，聽刮盤聲
+    cdP()?.setVolume(spVol * 0.08).catch(() => {});  // 轉的時候音樂先壓小，聽刮盤聲
     s.tick = setInterval(() => { if (performance.now() - s.t > 90) { s.v *= 0.5; scrVoice(s.v); } }, 60);
   }
   $("nowpCd").style.transform = `rotate(${s.base + s.deg}deg)`;
@@ -3998,7 +4108,7 @@ $("nowpCd").addEventListener("pointermove", (e) => {
   if (s.pos != null) {
     const to = Math.max(0, Math.min(s.dur - 1500, s.pos + s.deg * SCR_MS_PER_DEG));
     $("nowpAl").textContent = (d >= 0 ? "⏩ " : "⏪ ") + fmtT(to) + " / " + fmtT(s.dur);
-    if (spPlayer && spLocal && now - s.seekAt > 300) { s.seekAt = now; spPlayer.seek(to).catch(() => {}); }
+    if (cdP() && now - s.seekAt > 300) { s.seekAt = now; cdP().seek(to).catch(() => {}); }
   }
 });
 async function scrEnd(e) {
@@ -4012,7 +4122,7 @@ async function scrEnd(e) {
   $("nowpAl").textContent = s.al;
   if (s.pos == null) return;
   const to = Math.round(Math.max(0, Math.min(s.dur - 1500, s.pos + s.deg * SCR_MS_PER_DEG)));
-  if (spPlayer && spLocal) { await spPlayer.seek(to).catch(() => {}); applyVol(); }
+  if (cdP()) { await cdP().seek(to).catch(() => {}); applyVol(); }
   else if (await spControl("seek", to)) setTimeout(pollNow, 700);
 }
 $("nowpCd").addEventListener("pointerup", scrEnd);
@@ -4586,7 +4696,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
     { id: "stocks", name: "股市",        kind: "panel", minW: 240, minH: 120 },
     { id: "gpu",    name: "裝置",        kind: "panel", minW: 260, minH: 90 },
     { id: "news",   name: "新聞",        kind: "panel", minW: 220, minH: 100 },
-    { id: "sessp",  name: "Session 狀態", kind: "panel", minW: 220, minH: 70 },
+    { id: "sessp",  name: "Session 狀態", kind: "panel", minW: 290, minH: 70 },
     { id: "lastp",  name: "上一個任務",  kind: "panel", minW: 200, minH: 110 },   // 只有 mercury 模式有
     { id: "netact", name: "延遲",        kind: "panel", minW: 60, minH: 30 },
     { id: "fact",   name: "星空小知識",  kind: "panel", minW: 160, minH: 40 },
@@ -4781,6 +4891,12 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
   };
   window.addEventListener("resize", applyAll);
   applyAll();
+  if (/Macintosh/.test(navigator.userAgent)) setTimeout(() => {   // 暫時：主人的 Mac 上版面跟別台不一樣，開頁面後回報一次每個框實際的位置（只有數字），寫進 server 的 log
+    const R = (id) => { const e = $(id); if (!e || e.hidden || getComputedStyle(e).display === "none") return id + ":-"; const r = e.getBoundingClientRect(); return `${id}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`; };
+    const sv = layout.sessp ? ["x", "y", "w", "h"].map((k) => Math.round(layout.sessp[k])).join(",") : "預設";
+    const text = `版面：畫面${innerWidth}x${innerHeight}@${devicePixelRatio} 螢幕${screen.width}x${screen.height} 排版時${layout.vp ? Math.round(layout.vp.w) + "x" + Math.round(layout.vp.h) : "沒記"} 存的sessp=${sv} 共${Object.keys(layout).length}項 ${window.pywebview ? "app" : "瀏覽器"}｜${["sessp", "projs", "todo", "cal", "feed", "gpu", "cmd", "left", "news", "stocks", "nowp", "hudBtn"].map(R).join(" ")}`;
+    fetch("/api/uilog", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text }) }).catch(() => {});
+  }, 4000);
 })();
 </script>
 <script>
@@ -4789,7 +4905,7 @@ setTimeout(() => { if (!fitted) { fitted = true; fit(); } }, 1200);
 window.WIN = (() => {
   const W = new Map(), order = [], PR = ["position", "left", "top", "right", "bottom", "width", "height", "margin", "transform", "maxWidth", "maxHeight", "boxSizing", "translate", "zIndex"];
   const cl = (v, a, b) => Math.max(a, Math.min(b, v)), CTL = "button, input, textarea, select, a, label, [contenteditable]", M = 6;
-  const seen = (e) => e.isConnected && e.offsetWidth > 0 && e.offsetHeight > 0, get = (w) => w.mem || window.winPos(w.id);
+  const seen = (e) => e.isConnected && !e.hidden && e.offsetWidth > 0 && e.offsetHeight > 0, get = (w) => w.mem || window.winPos(w.id);
   function put(w, k, v) { if (w.e.style[k] !== v) w.e.style[k] = v; }
   function place(id) {
     const w = W.get(id); if (!w) return;
@@ -4940,6 +5056,7 @@ window.WIN = (() => {
 })();
 </script>
 <script src="/ui/vendor/mercury.js?v=12"></script>
+<script src="/ui/vendor/deskapp.js?v=5"></script>
 <script>
 /* 主人要求（2026-12-23）：滑鼠停在按鈕上不要跳出說明功能的小字卡。
    所有 title 一律拿掉（之後才加進畫面的也是）；只有圖示、沒有字的按鈕，把那句話改放 aria-label，讀螢幕的軟體還是念得出來。
